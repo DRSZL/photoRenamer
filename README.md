@@ -13,25 +13,33 @@ Technically: a Python backend using
 
 ## What the tool does
 
-- **Recursive folder scan** – tree view with checkboxes; the image count per
-  folder includes all subfolders.
-- **Preview before renaming** – the full "old name → new name" list including
-  the reason is shown in a dialog. **Not a single file is touched until you
-  confirm.**
+- **Recursive folder scan** – tree with checkboxes. Subfolders are selected
+  individually; a deselected subfolder is left alone even if its parent is
+  selected.
+- **Live preview** – thumbnail, new name and old name of every photo, updated
+  as you tick folders. **Not a single file is touched until you click
+  "Rename".**
 - **Date detection** with an EXIF metadata fallback chain:
-  `DateTimeOriginal` → `DateTimeDigitized` → `DateTime` → (optional) file
-  modified date. The file date can be turned off and is marked yellow,
-  because it is often the download/copy time, not the capture time.
-- **Undo** – reverts the last run. Works even after restarting the app,
-  because a machine-readable `.photo_renamer_undo.json` is written per folder.
+  `DateTimeOriginal` → `DateTimeDigitized` → `DateTime`. For photos without a
+  capture date you choose in the preview: keep the name (default) or use the
+  file's modified date, which is often just the download time.
+- **Existing files are never overwritten** – if a target name is taken by the
+  time of renaming, the photo is skipped and listed with the reason.
+- **Undo per run** – the start screen lists the most recent runs. A
+  `.photo_renamer_undo.json` is written per folder *before* the first file is
+  renamed, so undo also works after restarting or after an aborted run.
+- **Stop** a run at any time; finished photos stay renamed and can be undone.
 - **Log** – a `rename_log.txt` is written per folder in the UI language
   (DE / EN / FR / ES / PL).
-- **HEIC support** when `pillow-heif` is installed (status shown in the app;
-  without the library `.heic` files are skipped).
-- Runs on a background thread with batched progress – the UI stays responsive
-  even with thousands of images.
-- Keyboard: `Enter` = start/confirm, `Ctrl/Cmd+K` = add folder,
-  `Esc` = close dialog.
+- **HEIC support** when `pillow-heif` is installed (without the library
+  `.heic` files are skipped).
+- **Light and dark** appearance, following the system setting.
+- Runs on a background thread; the UI stays responsive with thousands of
+  images.
+- Keyboard: `Ctrl/Cmd+K` = add folder, `Ctrl/Cmd+Enter` = rename.
+
+Settings and the list of folders with undo data are stored in
+`PhotoRenamer/state.json` in the user profile (`%APPDATA%` on Windows).
 
 Supported formats: `.jpg .jpeg .png .tiff .tif .webp` (+ `.heic` with
 pillow-heif). Video/RAW are intentionally **not** supported.
@@ -76,8 +84,7 @@ pillow-heif). Video/RAW are intentionally **not** supported.
    python photo_organizer.py
    ```
 
-The window opens; add folders on the left, review the preview, confirm.
-Done.
+The window opens; choose a folder, review the preview, rename. Done.
 
 > Note: `ui.html` must sit next to `photo_organizer.py` – the interface is
 > loaded from there.
@@ -148,9 +155,10 @@ pytest
 ```
 
 The suite stubs `webview`, so it runs headless without pywebview. Covered:
-EXIF parsing and the fallback chain, recursive image counting, the preview
-collision logic, the re-entrancy guard, and the full rename + undo roundtrip
-(including sidecar restore after a "restart").
+EXIF parsing and the fallback chain, image counting, folder selection, the
+preview collision logic, repeated runs, overwrite protection, the re-entrancy
+guard, paging and thumbnails, stopping a run, and rename + undo (multiple
+runs, aborted runs, conflicts, "restart").
 
 ---
 

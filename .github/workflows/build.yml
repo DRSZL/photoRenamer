@@ -21,7 +21,10 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pillow pywebview pyinstaller
+          pip install -r requirements.txt pyinstaller
+
+      - name: Check HEIC Support
+        run: python -c "import pillow_heif; pillow_heif.register_heif_opener()"
 
       - name: Create Executable
         run: |
@@ -30,6 +33,7 @@ jobs:
             --onefile `
             --name "VibePhotoRenamer" `
             --add-data "ui.html;." `
+            --collect-all pillow_heif `
             photo_organizer.py
 
       - name: Upload Artifact

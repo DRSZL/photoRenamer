@@ -3,1710 +3,874 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Photo Renamer 📸</title>
-<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<title>Photo Renamer</title>
 <style>
+  /* Follows the system's light/dark setting. No external resources: the app is offline. */
   :root {
-    --bg: #0d0d0f;
-    --surface: #16161a;
-    --surface2: #1e1e24;
-    --surface3: #242430;
-    --border: #2a2a35;
-    --border-soft: rgba(42,42,53,0.6);
-    --green: #22c55e;
-    --green-dark: #15803d;
-    --green-glow: rgba(34,197,94,0.35);
-    --blue: #3b82f6;
-    --blue-soft: rgba(59,130,246,0.12);
-    --blue-glow: rgba(59,130,246,0.3);
-    --text: #e8e8f0;
-    --text-soft: #b0b0c0;
-    --muted: #6b6b80;
-    --accent: #a78bfa;
-    --accent-soft: rgba(167,139,250,0.12);
-    --yellow: #fbbf24;
-    --red: #f87171;
+    color-scheme: light dark;
+    --bg: #ffffff; --panel: #f3f3f1; --hover: #e9e9e6; --line: #d6d6d1;
+    --text: #18181b; --muted: #5b5b63;
+    --accent: #2563d6; --accent-hover: #1d50b0; --on-accent: #ffffff; --link: #1f57c0;
+    --warn: #734d00; --warn-bg: #fff2cc;
+    --error: #a3271a; --error-bg: #ffe8e4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151517; --panel: #1f1f23; --hover: #2a2a30; --line: #37373e;
+      --text: #f0f0f3; --muted: #aeaeb9;
+      --accent: #2f6bdc; --accent-hover: #2558ba; --link: #8ab2ff;
+      --warn: #ffcb57; --warn-bg: #33290f;
+      --error: #ff9d8f; --error-bg: #3b1e1a;
+    }
   }
 
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-
+  * { margin: 0; padding: 0; box-sizing: border-box; min-width: 0; }
+  html, body { height: 100%; }
   body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Syne', sans-serif;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    user-select: none;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden; user-select: none;
   }
+  [hidden] { display: none !important; }
 
-  body::before {
-    content: '';
-    position: fixed; inset: 0;
-    background:
-      radial-gradient(ellipse 70% 50% at 10% 0%, rgba(59,130,246,0.09) 0%, transparent 55%),
-      radial-gradient(ellipse 50% 60% at 90% 100%, rgba(167,139,250,0.08) 0%, transparent 55%),
-      radial-gradient(ellipse 40% 30% at 50% 50%, rgba(34,197,94,0.03) 0%, transparent 60%);
-    pointer-events: none; z-index: 0;
+  button, select, input { font: inherit; color: inherit; }
+  button {
+    min-height: 40px; padding: 0 16px; font-weight: 600; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { color: var(--muted); cursor: default; }
+  .primary { min-width: 190px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .primary:disabled { background: var(--panel); border-color: var(--line); }
+  .plain { background: none; border-color: transparent; color: var(--link); padding: 0 10px; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  input { accent-color: var(--accent); }
 
-  /* ─── Titlebar ─── */
-  .titlebar {
-    display: flex; align-items: center; gap: 10px;
-    padding: 11px 16px;
-    background: rgba(22,22,26,0.95);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    position: relative; z-index: 2;
-    -webkit-app-region: drag;
-    backdrop-filter: blur(10px);
-  }
-  .traffic-lights { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
-  .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
-  .dot.red    { background: #ff5f57; }
-  .dot.yellow { background: #ffbd2e; }
-  .dot.green  { background: #28ca41; }
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; min-height: 60px; }
+  header { border-bottom: 1px solid var(--line); }
+  footer { border-top: 1px solid var(--line); }
+  header h1 { font-size: 16px; font-weight: 600; }
+  select { height: 36px; padding: 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  #footText { color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex: none; }
 
-  .titlebar-brand {
-    display: flex; align-items: center; gap: 8px;
-    -webkit-app-region: no-drag;
-  }
-  .titlebar-icon {
-    width: 26px; height: 26px; border-radius: 8px;
-    background: linear-gradient(135deg, #3b82f6 0%, #a78bfa 100%);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 13px; flex-shrink: 0;
-    box-shadow: 0 2px 8px rgba(59,130,246,0.4);
-  }
-  .titlebar-name {
-    font-family: 'Syne', sans-serif;
-    font-size: 13px; font-weight: 800;
-    color: var(--text); letter-spacing: 0.02em;
-  }
-  .titlebar-version {
-    font-family: 'Space Mono', monospace;
-    font-size: 9px; color: var(--muted);
-    background: var(--surface3); border: 1px solid var(--border);
-    padding: 1px 6px; border-radius: 4px;
-  }
+  /* Review screen */
+  #review { display: grid; grid-template-columns: clamp(220px, 28%, 320px) minmax(0, 1fr); height: 100%; }
+  #side { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
+  #tree { flex: 1; overflow: auto; padding: 8px 6px; }
+  .node { display: flex; align-items: center; border-radius: 6px; padding-right: 8px; }
+  .node:hover { background: var(--panel); }
+  .node label { flex: 1; display: flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; }
+  .node label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node input { width: 17px; height: 17px; flex: none; }
+  .node em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .node button { min-height: 28px; width: 26px; padding: 0; flex: none; background: none; border: 0; color: var(--muted); }
+  .node button:hover { color: var(--text); }
+  .node .toggle::before { content: '›'; display: inline-block; font-size: 17px; transition: transform .12s; }
+  .node .toggle[aria-expanded=true]::before { transform: rotate(90deg); }
+  .node .gap { width: 26px; flex: none; }
+  #side > button { margin: 10px 12px 12px; }
 
-  .titlebar-spacer { flex: 1; }
+  #preview { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
+  #tabs { display: flex; flex-wrap: wrap; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  #tabs button { min-height: 42px; padding: 0 9px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--muted); }
+  #tabs button[aria-pressed=true] { color: var(--text); border-bottom-color: var(--link); }
+  #warn { background: var(--warn-bg); color: var(--warn); padding: 9px 18px; }
+  #warn strong { display: block; font-weight: 600; }
+  #warn label { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; margin-right: 18px; cursor: pointer; }
+  #warn input { width: 16px; height: 16px; }
+  #list { overflow-y: auto; }
+  #list.busy .row { opacity: .45; }
+  #list h2 { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 6px 18px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 60px; padding: 7px 18px; border-bottom: 1px solid var(--line); }
+  .thumb { width: 60px; height: 44px; background: var(--panel); border-radius: 3px; overflow: hidden; }
+  .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .row b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: text; }
+  .row small, .row i { font-size: 13px; font-style: normal; color: var(--muted); overflow-wrap: anywhere; }
+  .row i.uncertain { color: var(--warn); }
+  .empty { padding: 30px 18px; color: var(--muted); }
 
-  .settings-btn {
-    background: var(--surface3); border: 1px solid var(--border);
-    color: var(--muted); width: 28px; height: 28px;
-    border-radius: 8px; font-size: 13px; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    transition: all 0.15s; -webkit-app-region: no-drag;
-  }
-  .settings-btn:hover { color: var(--text); border-color: var(--muted); background: var(--surface2); }
-
-  /* ─── Main area ─── */
-  .main {
-    display: flex; flex: 1; overflow: hidden;
-    position: relative; z-index: 1;
-  }
-
-  /* ─── Sidebar ─── */
-  .sidebar {
-    width: 280px; flex-shrink: 0;
-    border-right: 1px solid var(--border);
-    display: flex; flex-direction: column;
-    overflow: hidden;
-    background: rgba(16,16,20,0.6);
-  }
-  .sidebar-header {
-    padding: 14px 14px 12px;
-    border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between;
-    flex-shrink: 0;
-    background: rgba(30,30,36,0.4);
-  }
-  .sidebar-title {
-    font-size: 10px; font-weight: 700;
-    letter-spacing: 0.18em; text-transform: uppercase;
-    color: var(--muted);
-    display: flex; align-items: center; gap: 6px;
-  }
-  .sidebar-title-dot {
-    width: 5px; height: 5px; border-radius: 50%;
-    background: var(--blue); box-shadow: 0 0 6px var(--blue);
-  }
-  .add-btn {
-    background: linear-gradient(135deg, var(--blue) 0%, #6366f1 100%);
-    color: #fff; border: none; border-radius: 8px;
-    padding: 6px 12px;
-    font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 800;
-    cursor: pointer; transition: all 0.2s;
-    -webkit-app-region: no-drag;
-    box-shadow: 0 2px 8px var(--blue-glow);
-    letter-spacing: 0.02em;
-  }
-  .add-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px var(--blue-glow); }
-  .add-btn:active { transform: translateY(0); }
-
-  .tree {
-    flex: 1; overflow-y: auto; padding: 8px 6px;
-  }
-  .tree::-webkit-scrollbar { width: 3px; }
-  .tree::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-
-  .tree-placeholder {
-    padding: 24px 16px;
-    text-align: center; line-height: 1.9;
-    color: var(--muted); font-size: 11px; opacity: 0.6;
-  }
-  .tree-placeholder-arrow {
-    font-size: 18px; margin-bottom: 6px;
-    animation: floatArrow 2s ease-in-out infinite;
-  }
-  @keyframes floatArrow {
-    0%,100% { transform: translateX(0); }
-    50%      { transform: translateX(-5px); }
-  }
-
-  /* Tree nodes */
-  .node-row {
-    display: flex; align-items: center; gap: 6px;
-    padding: 5px 8px; border-radius: 8px; cursor: pointer;
-    transition: background 0.12s;
-  }
-  .node-row:hover { background: var(--surface2); }
-
-  .chevron {
-    width: 14px; height: 14px;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--muted); font-size: 9px;
-    transition: transform 0.2s cubic-bezier(0.16,1,0.3,1);
-    flex-shrink: 0;
-  }
-  .chevron.open { transform: rotate(90deg); }
-  .chevron.leaf { opacity: 0; pointer-events: none; }
-
-  .cb-wrap { width: 15px; height: 15px; flex-shrink: 0; }
-  .cb-wrap input[type=checkbox] {
-    appearance: none; width: 15px; height: 15px;
-    border: 1.5px solid var(--border); border-radius: 4px;
-    background: var(--bg); cursor: pointer;
-    transition: all 0.15s; position: relative; display: block;
-  }
-  .cb-wrap input[type=checkbox]:checked {
-    background: var(--blue); border-color: var(--blue);
-    box-shadow: 0 0 0 2px var(--blue-soft);
-  }
-  .cb-wrap input[type=checkbox]:checked::after {
-    content: ''; position: absolute;
-    left: 3.5px; top: 1px; width: 5px; height: 9px;
-    border: 2px solid #fff; border-top: none; border-left: none;
-    transform: rotate(45deg);
-  }
-
-  .folder-icon { font-size: 13px; flex-shrink: 0; }
-  .node-name {
-    flex: 1; font-size: 12.5px; font-weight: 600;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .img-badge {
-    font-family: 'Space Mono', monospace; font-size: 9.5px;
-    padding: 2px 6px; border-radius: 20px;
-    background: rgba(251,191,36,0.1); color: var(--yellow);
-    font-weight: 700; flex-shrink: 0;
-    border: 1px solid rgba(251,191,36,0.15);
-  }
-  .img-badge.none { background: rgba(107,107,128,0.08); color: var(--muted); border-color: transparent; }
-
-  .node-remove {
-    width: 18px; height: 18px;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--muted); font-size: 11px;
-    cursor: pointer; flex-shrink: 0;
-    border-radius: 4px; transition: all 0.15s;
-    opacity: 0;
-  }
-  .node-row:hover .node-remove { opacity: 1; }
-  .node-remove:hover { color: var(--red); background: rgba(248,113,113,0.1); }
-
-  .children { padding-left: 18px; display: none; }
-  .children.open { display: block; }
-
-  /* ─── Right panel ─── */
-  .panel {
-    flex: 1; display: flex; flex-direction: column;
-    padding: 18px 20px; gap: 14px; overflow-y: auto;
-  }
-  .panel-title {
-    font-size: 10px; font-weight: 700;
-    letter-spacing: 0.18em; text-transform: uppercase;
-    color: var(--muted); padding-bottom: 12px;
-    border-bottom: 1px solid var(--border); flex-shrink: 0;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .panel-title::before {
-    content: ''; width: 3px; height: 12px; border-radius: 2px;
-    background: linear-gradient(180deg, var(--blue), var(--accent));
-    flex-shrink: 0;
-  }
-
-  .summary-list { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; overflow-y: auto; }
-  .summary-item {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px 14px;
-    display: flex; flex-direction: column; gap: 4px;
-    animation: fadeSlideIn 0.25s cubic-bezier(0.16,1,0.3,1) both;
-    flex-shrink: 0;
-  }
-  .summary-item:hover { border-color: rgba(59,130,246,0.3); }
-  @keyframes fadeSlideIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-  .summary-path {
-    font-family: 'Space Mono', monospace; font-size: 10px;
-    color: var(--blue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .summary-count { font-size: 11.5px; color: var(--muted); }
-  .summary-count span { color: var(--yellow); font-weight: 700; }
-
-  /* Empty state */
-  .empty-state {
-    flex: 1; display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    gap: 10px; text-align: center;
-    border: 1.5px dashed rgba(42,42,53,0.8);
-    border-radius: 16px; margin: 4px 0;
-    padding: 40px 20px;
-    background: rgba(16,16,20,0.3);
-    transition: border-color 0.2s;
-  }
-  .empty-state-icon {
-    font-size: 36px; line-height: 1;
-    filter: drop-shadow(0 4px 12px rgba(251,191,36,0.2));
-    animation: floatIcon 3s ease-in-out infinite;
-  }
-  @keyframes floatIcon {
-    0%,100% { transform: translateY(0); }
-    50%      { transform: translateY(-6px); }
-  }
-  .empty-state-title {
-    font-size: 14px; font-weight: 700; color: var(--text-soft);
-  }
-  .empty-state-sub {
-    font-size: 11.5px; color: var(--muted); line-height: 1.6;
-    max-width: 220px;
-  }
-
-  /* Progress card */
-  .progress-card {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 14px 16px;
-    display: flex; flex-direction: column; gap: 10px;
-    flex-shrink: 0;
-  }
-  .progress-header { display: flex; justify-content: space-between; align-items: center; }
-  .progress-label { font-size: 11px; font-weight: 700; color: var(--text-soft); letter-spacing: 0.05em; }
-  .progress-pct { font-family: 'Space Mono', monospace; font-size: 13px; color: var(--green); font-weight: 700; }
-  .progress-track {
-    width: 100%; height: 6px; background: var(--bg);
-    border-radius: 999px; overflow: hidden;
-    border: 1px solid var(--border-soft);
-  }
-  .progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--green) 0%, #86efac 100%);
-    border-radius: 999px; width: 0%;
-    transition: width 0.35s cubic-bezier(0.16,1,0.3,1);
-    position: relative; overflow: hidden;
-  }
-  .progress-fill.active::after {
-    content: ''; position: absolute; inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
-    animation: shimmer 1.4s infinite;
-  }
-  @keyframes shimmer { from { transform:translateX(-100%); } to { transform:translateX(200%); } }
-  .progress-detail { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); }
-
-  /* Start button */
-  .start-btn {
-    width: 100%; padding: 13px; border: none; border-radius: 12px;
-    background: linear-gradient(135deg, var(--green) 0%, #16a34a 100%);
-    color: #fff;
-    font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 800;
-    letter-spacing: 0.04em; cursor: pointer; transition: all 0.2s;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-    flex-shrink: 0;
-    box-shadow: 0 4px 16px var(--green-glow);
-    position: relative; overflow: hidden;
-  }
-  .start-btn::before {
-    content: ''; position: absolute; inset: 0;
-    background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, transparent 60%);
-    opacity: 1;
-  }
-  .start-btn:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 28px var(--green-glow);
-  }
-  .start-btn:active:not(:disabled) { transform: translateY(0); }
-  .start-btn:disabled {
-    background: var(--surface2);
-    color: var(--muted); cursor: not-allowed;
-    box-shadow: none;
-  }
-  .start-btn:disabled::before { opacity: 0; }
-  .start-btn.done {
-    background: linear-gradient(135deg, var(--blue) 0%, #6366f1 100%);
-    box-shadow: 0 4px 16px var(--blue-glow);
-  }
-
-  /* ─── Log section ─── */
-  .log-section {
-    border-top: 1px solid var(--border);
-    display: flex; flex-direction: column;
-    flex-shrink: 0; position: relative; z-index: 1;
-  }
-  .log-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 18px; background: rgba(22,22,26,0.95);
-    border-bottom: 1px solid var(--border);
-    cursor: pointer; transition: background 0.15s;
-  }
-  .log-header:hover { background: #22222a; }
-  .log-header-left {
-    display: flex; align-items: center; gap: 10px;
-    font-size: 10px; font-weight: 700;
-    letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted);
-  }
-  .log-pulse {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--muted); flex-shrink: 0;
-    transition: background 0.3s;
-  }
-  .log-pulse.active {
-    background: var(--green);
-    box-shadow: 0 0 0 0 var(--green-glow);
-    animation: logPulse 1.2s infinite;
-  }
-  @keyframes logPulse {
-    0%   { box-shadow: 0 0 0 0 var(--green-glow); }
-    70%  { box-shadow: 0 0 0 5px transparent; }
-    100% { box-shadow: 0 0 0 0 transparent; }
-  }
-  .log-badge-count {
-    background: var(--accent-soft); color: var(--accent);
-    font-family: 'Space Mono', monospace; font-size: 10px;
-    padding: 2px 8px; border-radius: 20px; font-weight: 700;
-    border: 1px solid rgba(167,139,250,0.15);
-  }
-  .log-header-right { display: flex; align-items: center; gap: 10px; }
-  .log-export-btn {
-    background: var(--accent-soft); color: var(--accent);
-    border: 1px solid rgba(167,139,250,0.15);
-    border-radius: 6px; padding: 4px 10px;
-    font-family: 'Syne', sans-serif; font-size: 10px; font-weight: 700;
-    cursor: pointer; letter-spacing: 0.05em; transition: all 0.15s;
-  }
-  .log-export-btn:hover { background: rgba(167,139,250,0.22); }
-  .log-chevron { color: var(--muted); font-size: 10px; transition: transform 0.25s; }
-  .log-chevron.open { transform: rotate(180deg); }
-
-  .log-body { display: none; height: 200px; overflow-y: auto; background: var(--bg); }
-  .log-body.open { display: block; }
-  .log-body::-webkit-scrollbar { width: 3px; }
-  .log-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-
-  .log-table { width: 100%; border-collapse: collapse; font-family: 'Space Mono', monospace; font-size: 10.5px; }
-  .log-table thead th {
-    position: sticky; top: 0; background: #0f0f12;
-    padding: 8px 14px; text-align: left; color: var(--muted);
-    font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase;
-    border-bottom: 1px solid var(--border); z-index: 1;
-  }
-  .log-table tbody tr {
-    border-bottom: 1px solid rgba(42,42,53,0.5);
-    transition: background 0.1s;
-  }
-  .log-table tbody tr:hover { background: var(--surface2); }
-  .log-table td { padding: 7px 14px; vertical-align: middle; white-space: nowrap; }
-
-  .td-old { color: var(--muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-  .td-arrow { color: var(--border); padding: 0 2px; }
-  .td-new { color: var(--text); font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-  .td-new.unnamed { color: var(--red); }
-  .td-new.mtime { color: var(--yellow); }
-  .td-reason { color: var(--muted); font-size: 9.5px; }
-  .tag {
-    display: inline-block; padding: 2px 7px; border-radius: 4px;
-    font-size: 9px; font-weight: 700; letter-spacing: 0.06em;
-  }
-  .tag.exif   { background: rgba(34,197,94,0.1); color: var(--green); border: 1px solid rgba(34,197,94,0.15); }
-  .tag.noexif { background: rgba(248,113,113,0.1); color: var(--red); border: 1px solid rgba(248,113,113,0.15); }
-
-  .log-empty {
-    display: flex; align-items: center; justify-content: center;
-    height: 100%; color: var(--muted); font-family: 'Space Mono', monospace;
-    font-size: 11px; opacity: 0.4; padding: 40px; text-align: center;
-  }
-
-  /* ─── Bottom bar ─── */
-  .bottom-bar {
-    padding: 8px 18px; border-top: 1px solid var(--border);
-    background: rgba(16,16,20,0.95);
-    display: flex; align-items: center; gap: 8px;
-    font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted);
-    flex-shrink: 0; position: relative; z-index: 1;
-  }
-  .status-dot {
-    width: 6px; height: 6px; border-radius: 50%; background: var(--green);
-    animation: statusPulse 2.5s infinite; flex-shrink: 0;
-  }
-  @keyframes statusPulse {
-    0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.5); }
-    50%      { box-shadow: 0 0 0 4px rgba(34,197,94,0); }
-  }
-  .status-txt { color: var(--green); font-weight: 700; }
-  .status-sep { color: var(--border); }
-  .log-file-hint {
-    margin-left: auto; display: flex; align-items: center; gap: 5px;
-    font-size: 9.5px; opacity: 0; transition: opacity 0.5s;
-    color: var(--accent);
-  }
-  .log-file-hint.visible { opacity: 1; }
-
-  /* ─── Settings overlay ─── */
-  .settings-overlay {
-    position: fixed; inset: 0; z-index: 200;
-    background: rgba(0,0,0,0.6);
-    display: none; align-items: center; justify-content: center;
-    backdrop-filter: blur(4px);
-  }
-  .settings-overlay.open { display: flex; }
-  .settings-panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    padding: 26px;
-    width: 350px;
-    display: flex; flex-direction: column; gap: 24px;
-    box-shadow: 0 32px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.04);
-    animation: panelIn 0.25s cubic-bezier(0.16,1,0.3,1);
-  }
-  @keyframes panelIn { from { opacity:0; transform:scale(0.93) translateY(10px); } to { opacity:1; transform:none; } }
-  .settings-header {
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .settings-title {
-    font-size: 16px; font-weight: 800; letter-spacing: 0.01em;
-  }
-  .settings-close {
-    background: var(--surface2); border: 1px solid var(--border);
-    color: var(--muted); border-radius: 8px; padding: 6px 14px;
-    font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700;
-    cursor: pointer; transition: all 0.15s;
-  }
-  .settings-close:hover { color: var(--text); border-color: var(--muted); }
-
-  .settings-section-label {
-    font-size: 10px; font-weight: 700; letter-spacing: 0.18em;
-    text-transform: uppercase; color: var(--muted); margin-bottom: 12px;
-  }
-  .lang-grid {
-    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
-  }
-  .lang-btn {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    padding: 12px 4px; border-radius: 12px;
-    border: 1.5px solid var(--border);
-    background: var(--surface2); cursor: pointer; transition: all 0.18s;
-    font-family: 'Syne', sans-serif;
-  }
-  .lang-btn:hover { border-color: var(--blue); background: var(--blue-soft); transform: translateY(-1px); }
-  .lang-btn.active { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
-  .lang-flag { font-size: 22px; line-height: 1; }
-  .lang-code { font-size: 9px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
-  .lang-btn.active .lang-code { color: var(--blue); }
-
-  /* ─── Preview dialog ─── */
-  .preview-panel {
-    width: 640px; max-width: 92vw;
-    max-height: 82vh;
-    display: flex; flex-direction: column; gap: 0;
-    padding: 0; overflow: hidden;
-  }
-  .preview-head {
-    padding: 20px 24px 16px;
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-  }
-  .preview-head .settings-title { font-size: 16px; font-weight: 800; }
-  .preview-sub {
-    font-size: 11.5px; color: var(--muted); margin-top: 5px;
-  }
-  .preview-scroll {
-    flex: 1; overflow-y: auto; min-height: 80px;
-  }
-  .preview-scroll::-webkit-scrollbar { width: 4px; }
-  .preview-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-  .preview-table {
-    width: 100%; border-collapse: collapse;
-    font-family: 'Space Mono', monospace; font-size: 10.5px;
-  }
-  .preview-table thead th {
-    position: sticky; top: 0; background: #0f0f12;
-    padding: 9px 16px; text-align: left; color: var(--muted);
-    font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
-    border-bottom: 1px solid var(--border); z-index: 1;
-  }
-  .preview-table td {
-    padding: 7px 16px; vertical-align: middle; white-space: nowrap;
-    border-bottom: 1px solid rgba(42,42,53,0.45);
-  }
-  .preview-table tbody tr:hover { background: var(--surface2); }
-  .pv-old { color: var(--muted); max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-  .pv-arrow { color: var(--border); padding: 0 2px; }
-  .pv-new { color: var(--text); font-weight: 700; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-  .pv-new.warn { color: var(--yellow); }
-  .pv-reason { color: var(--muted); font-size: 9.5px; }
-  .preview-more {
-    text-align: center; padding: 10px; color: var(--muted);
-    font-family: 'Space Mono', monospace; font-size: 10px;
-    border-bottom: 1px solid rgba(42,42,53,0.45);
-  }
-  .preview-empty {
-    padding: 40px 20px; text-align: center;
-    color: var(--muted); font-size: 12px;
-  }
-  .preview-foot {
-    display: flex; gap: 10px; padding: 16px 24px;
-    border-top: 1px solid var(--border); flex-shrink: 0;
-  }
-  .preview-foot button { flex: 1; }
-  .btn-confirm {
-    background: linear-gradient(135deg, var(--green) 0%, #16a34a 100%);
-    color: #fff; border: none; border-radius: 8px; padding: 11px;
-    font-family: 'Syne', sans-serif; font-size: 12.5px; font-weight: 800;
-    cursor: pointer; transition: all 0.18s;
-    box-shadow: 0 2px 10px var(--green-glow);
-  }
-  .btn-confirm:hover { transform: translateY(-1px); }
-
-  /* ─── Undo button ─── */
-  .undo-btn {
-    width: 100%; padding: 10px; margin-top: -6px;
-    border: 1px solid rgba(248,113,113,0.3);
-    border-radius: 10px; background: rgba(248,113,113,0.08);
-    color: var(--red);
-    font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700;
-    cursor: pointer; transition: all 0.18s;
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-    flex-shrink: 0;
-  }
-  .undo-btn:hover { background: rgba(248,113,113,0.16); transform: translateY(-1px); }
-  .undo-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
-
-  /* ─── Settings toggle ─── */
-  .toggle-row {
-    display: flex; align-items: center; gap: 12px;
-    padding: 12px 14px; border-radius: 12px;
-    border: 1px solid var(--border); background: var(--surface2);
-    cursor: pointer; transition: border-color 0.15s;
-  }
-  .toggle-row:hover { border-color: var(--muted); }
-  .toggle-text { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .toggle-title { font-size: 12px; font-weight: 700; color: var(--text); }
-  .toggle-hint { font-size: 10px; color: var(--muted); line-height: 1.4; }
-  .toggle-row input[type=checkbox] { display: none; }
-  .toggle-switch {
-    width: 38px; height: 22px; border-radius: 999px;
-    background: var(--surface3); border: 1px solid var(--border);
-    position: relative; flex-shrink: 0; transition: all 0.18s;
-  }
-  .toggle-switch::after {
-    content: ''; position: absolute; top: 2px; left: 2px;
-    width: 16px; height: 16px; border-radius: 50%;
-    background: var(--muted); transition: all 0.18s;
-  }
-  .toggle-row input:checked ~ .toggle-switch {
-    background: var(--blue-soft); border-color: var(--blue);
-  }
-  .toggle-row input:checked ~ .toggle-switch::after {
-    transform: translateX(16px); background: var(--blue);
-  }
+  /* Start, progress and result screens */
+  .page { height: 100%; overflow-y: auto; padding: clamp(24px, 6vh, 52px) clamp(24px, 7vw, 72px); }
+  .page > * { max-width: 760px; }
+  .page h2 { font-size: 26px; line-height: 1.2; font-weight: 600; margin-bottom: 8px; }
+  .page h3 { font-size: 15px; font-weight: 600; margin: 34px 0 6px; }
+  .page p { color: var(--muted); max-width: 62ch; }
+  .page .primary { margin-top: 18px; }
+  #message { color: var(--text); margin-top: 16px; }
+  .run { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .run small { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .run button { flex: none; }
+  progress { display: block; width: 100%; height: 10px; margin: 18px 0 10px; accent-color: var(--accent); }
+  .problem { background: var(--error-bg); border-radius: 6px; padding: 12px 16px; margin-top: 14px; overflow-wrap: anywhere; user-select: text; }
+  .problem b { color: var(--error); font-weight: 600; }
+  .problem ul { list-style: none; margin-top: 4px; }
+  .problem li { padding: 3px 0; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 
-<!-- Titlebar -->
-<div class="titlebar">
-  <div class="traffic-lights">
-    <div class="dot red"></div>
-    <div class="dot yellow"></div>
-    <div class="dot green"></div>
-  </div>
-  <div class="titlebar-brand">
-    <div class="titlebar-icon">📸</div>
-    <span class="titlebar-name">Photo Renamer</span>
-    <span class="titlebar-version">v1.0</span>
-  </div>
-  <div class="titlebar-spacer"></div>
-  <button class="settings-btn" onclick="toggleSettings()" title="Settings">⚙</button>
-</div>
+<header>
+  <h1>Photo Renamer</h1>
+  <select id="lang">
+    <option value="de">Deutsch</option>
+    <option value="en">English</option>
+    <option value="fr">Français</option>
+    <option value="es">Español</option>
+    <option value="pl">Polski</option>
+  </select>
+</header>
 
-<!-- Main -->
-<div class="main">
+<main>
+  <section id="start" class="page">
+    <h2 data-t="startTitle"></h2>
+    <p data-t="startText"></p>
+    <button id="choose" class="primary" data-t="choose"></button>
+    <p id="message" role="status" hidden></p>
+    <div class="history"></div>
+  </section>
 
-  <!-- Sidebar -->
-  <div class="sidebar">
-    <div class="sidebar-header">
-      <div class="sidebar-title">
-        <div class="sidebar-title-dot"></div>
-        <span data-i18n="folderHeader">Ordner</span>
+  <section id="review" hidden>
+    <div id="side">
+      <div id="tree"></div>
+      <button id="add" data-t="addFolder"></button>
+    </div>
+    <div id="preview">
+      <div id="tabs"></div>
+      <div>
+        <div id="warn" hidden>
+          <strong id="warnText"></strong>
+          <label><input type="radio" name="date" id="dateKeep"><span data-t="dateKeep"></span></label>
+          <label><input type="radio" name="date" id="dateFile"><span data-t="dateFile"></span></label>
+        </div>
       </div>
-      <button class="add-btn" id="addBtn" data-i18n="addBtn">+ Hinzufügen</button>
+      <div id="list" tabindex="0"></div>
     </div>
-    <div class="tree" id="tree">
-      <div class="tree-placeholder" id="treePlaceholder">
-        <div class="tree-placeholder-arrow">←</div>
-      </div>
-    </div>
+  </section>
+
+  <section id="running" class="page" hidden>
+    <h2 data-t="runningTitle"></h2>
+    <progress id="bar" max="1" value="0"></progress>
+    <p id="count" role="status"></p>
+  </section>
+
+  <section id="done" class="page" hidden>
+    <h2 id="doneTitle"></h2>
+    <p id="doneText"></p>
+    <div id="problems"></div>
+    <div class="history"></div>
+  </section>
+</main>
+
+<footer>
+  <span id="footText" role="status"></span>
+  <div class="actions">
+    <button id="saveLog" class="plain" data-t="saveLog"></button>
+    <button id="stop" data-t="stop"></button>
+    <button id="again" class="primary" data-t="again"></button>
+    <button id="go" class="primary"></button>
   </div>
-
-  <!-- Right panel -->
-  <div class="panel">
-    <div class="panel-title" data-i18n="panelTitle">Ausgewählte Ordner</div>
-
-    <div class="summary-list" id="summaryList">
-      <div class="empty-state" id="emptyState">
-        <div class="empty-state-icon">📂</div>
-        <div class="empty-state-title" data-i18n="emptyStateTitle">Kein Ordner ausgewählt.</div>
-        <div class="empty-state-sub" data-i18n="emptyStateSubtitle">Wähle einen Ordner im Baum links aus.</div>
-      </div>
-    </div>
-
-    <div class="progress-card">
-      <div class="progress-header">
-        <span class="progress-label" data-i18n="progressLabel">Fortschritt</span>
-        <span class="progress-pct" id="pctLabel">0%</span>
-      </div>
-      <div class="progress-track">
-        <div class="progress-fill" id="progressFill"></div>
-      </div>
-      <div class="progress-detail" id="progressDetail"></div>
-    </div>
-
-    <button class="start-btn" id="startBtn" disabled onclick="handleStartBtn()" data-i18n="startBtn">
-      ✨ Umbenennen!
-    </button>
-
-    <button class="undo-btn" id="undoBtn" style="display:none" onclick="doUndo()" data-i18n="undoBtn"></button>
-  </div>
-
-</div>
-
-<!-- Log section -->
-<div class="log-section">
-  <div class="log-header" onclick="toggleLog()">
-    <div class="log-header-left">
-      <div class="log-pulse" id="logPulse"></div>
-      <span data-i18n="logHeader">📋 Umbenennnungs-Log</span>
-      <span class="log-badge-count" id="logCount"></span>
-    </div>
-    <div class="log-header-right">
-      <button class="log-export-btn" onclick="event.stopPropagation(); exportLog()" data-i18n="exportBtn">⬇ rename_log.txt</button>
-      <span class="log-chevron" id="logChevron">▼</span>
-    </div>
-  </div>
-  <div class="log-body" id="logBody">
-    <div class="log-empty" id="logEmpty" data-i18n="logEmpty"></div>
-    <table class="log-table" id="logTable" style="display:none">
-      <thead>
-        <tr>
-          <th data-i18n="colOriginal">Originalname</th>
-          <th></th>
-          <th data-i18n="colNew">Neuer Name</th>
-          <th data-i18n="colReason">Datum / Grund</th>
-          <th data-i18n="colExif">EXIF</th>
-        </tr>
-      </thead>
-      <tbody id="logTableBody"></tbody>
-    </table>
-    <div class="preview-more" id="logMore" style="display:none"></div>
-  </div>
-</div>
-
-<!-- Bottom bar -->
-<div class="bottom-bar">
-  <div class="status-dot"></div>
-  <span class="status-txt" id="statusTxt"></span>
-  <span class="status-sep">&mdash;</span>
-  <span id="statusDetail"></span>
-  <div class="log-file-hint" id="logFileHint" data-i18n="logFileHint"></div>
-</div>
-
-<!-- Preview / confirmation dialog -->
-<div class="settings-overlay" id="confirmOverlay" onclick="closeConfirmOnBackdrop(event)">
-  <div class="settings-panel preview-panel">
-    <div class="preview-head">
-      <span class="settings-title" id="previewTitle"></span>
-      <div class="preview-sub" id="previewSub"></div>
-    </div>
-    <div class="preview-scroll">
-      <table class="preview-table" id="previewTable">
-        <thead>
-          <tr>
-            <th id="pvColOld"></th>
-            <th></th>
-            <th id="pvColNew"></th>
-            <th id="pvColReason"></th>
-          </tr>
-        </thead>
-        <tbody id="previewBody"></tbody>
-      </table>
-      <div class="preview-empty" id="previewEmpty" style="display:none"></div>
-    </div>
-    <div class="preview-foot">
-      <button class="settings-close" onclick="closeConfirm()" data-i18n="confirmCancel"></button>
-      <button class="btn-confirm" id="previewConfirmBtn" onclick="proceedRename()" data-i18n="confirmBtn"></button>
-    </div>
-  </div>
-</div>
-
-<!-- Settings overlay -->
-<div class="settings-overlay" id="settingsOverlay" onclick="closeSettingsOnBackdrop(event)">
-  <div class="settings-panel">
-    <div class="settings-header">
-      <span class="settings-title" data-i18n="settingsTitle">Einstellungen</span>
-      <button class="settings-close" onclick="toggleSettings()" data-i18n="settingsClose">Schließen</button>
-    </div>
-    <div>
-      <div class="settings-section-label" data-i18n="languageLabel">Sprache</div>
-      <div class="lang-grid">
-        <button class="lang-btn" data-lang="de" onclick="setLanguage('de')">
-          <span class="lang-flag">🇩🇪</span>
-          <span class="lang-code">DE</span>
-        </button>
-        <button class="lang-btn" data-lang="en" onclick="setLanguage('en')">
-          <span class="lang-flag">🇬🇧</span>
-          <span class="lang-code">EN</span>
-        </button>
-        <button class="lang-btn" data-lang="fr" onclick="setLanguage('fr')">
-          <span class="lang-flag">🇫🇷</span>
-          <span class="lang-code">FR</span>
-        </button>
-        <button class="lang-btn" data-lang="es" onclick="setLanguage('es')">
-          <span class="lang-flag">🇪🇸</span>
-          <span class="lang-code">ES</span>
-        </button>
-        <button class="lang-btn" data-lang="pl" onclick="setLanguage('pl')">
-          <span class="lang-flag">🇵🇱</span>
-          <span class="lang-code">PL</span>
-        </button>
-      </div>
-    </div>
-    <div>
-      <div class="settings-section-label" data-i18n="renameLabel">Umbenennung</div>
-      <label class="toggle-row" onclick="event.stopPropagation()">
-        <span class="toggle-text">
-          <span class="toggle-title" data-i18n="mtimeToggle">Datei-Datum als Fallback</span>
-          <span class="toggle-hint" data-i18n="mtimeHint">Wenn kein EXIF: Datei-Änderungsdatum statt unnamed_</span>
-        </span>
-        <input type="checkbox" id="mtimeToggle" onchange="setMtimeFallback(this.checked)">
-        <span class="toggle-switch"></span>
-      </label>
-    </div>
-  </div>
-</div>
+</footer>
 
 <script>
-// ── Translations ───────────────────────────────────────────────────────────────
+// ── Texts ─────────────────────────────────────────────────────────────────────
+// photos: forms by plural category (Intl.PluralRules), # = formatted number
 const STRINGS = {
   de: {
-    folderHeader:     'Ordner',
-    addBtn:           '+ Hinzufügen',
-    treePlaceholder:  '← „+ Hinzufügen" drücken,\num einen Ordner zu laden.',
-    panelTitle:       'Ausgewählte Ordner',
-    emptyStateTitle:  'Kein Ordner ausgewählt.',
-    emptyStateSubtitle: 'Wähle einen Ordner im Baum links aus.',
-    progressLabel:    'Fortschritt',
-    startBtn:         '✨ Umbenennen!',
-    logHeader:        '📋 Umbenennnungs-Log',
-    exportBtn:        '⬇ rename_log.txt',
-    logEmpty:         'Noch kein Umbenennen gestartet.',
-    colOriginal:      'Originalname',
-    colNew:           'Neuer Name',
-    colReason:        'Datum / Grund',
-    colExif:          'EXIF',
-    statusReady:      'Bereit',
-    statusProcessing: 'Verarbeitung …',
-    statusDone:       'Fertig',
-    logFileHint:      '💾 rename_log.txt in jedem Ordner gespeichert',
-    settingsTitle:    'Einstellungen',
-    settingsClose:    'Schließen',
-    languageLabel:    'Sprache',
-    tagExif:          'EXIF ✓',
-    tagNoExif:        'kein EXIF',
-    logEntries:       n  => `${n} Einträge`,
-    progressDetail:   (d,t) => `${d} / ${t} Bilder umbenannt`,
-    imagesFound:      n  => `<span>${n}</span> Bilder gefunden`,
-    noImages:         'Keine Bilder',
-    btnProcessing:    '⏳ Verarbeitung …',
-    btnDone:          n  => `✅ Fertig! ${n} Bilder umbenannt.`,
-    btnReset:         '🔄 Neu starten',
-    statusFolders:    (f,i) => `${f} Ordner · ${i} Bilder gesamt`,
-    statusAfterDone:  (t,u) => `${t} Bilder · ${u} ohne EXIF`,
-    statusFormats:    '.jpg .jpeg .png .tiff .webp',
-    statusHeicNote:   ' + .heic (aktiviert)',
-    statusHeicNote2:  ' + .heic (nicht unterstützt)',
-    scanningFolder:   'Scanne Ordner …',
-    confirmBtn:       'Ja, umbenennen!',
-    confirmCancel:    'Abbrechen',
-    reasonNoExif:     'Kein EXIF/Datum',
-    reasonError:      'Fehler',
-    srcOriginal:      'EXIF Aufnahme',
-    srcDigitized:     'EXIF Digitalisiert',
-    srcDatetime:      'EXIF Datum',
-    srcMtime:         'Datei-Datum',
-    scanningPreview:  '🔍 Analysiere Bilder …',
-    previewTitle:     'Vorschau – Umbenennen',
-    previewSubtitle:  (n,f) => `${n} Bilder in ${f} Ordner(n) · prüfen und bestätigen`,
-    previewEmpty:     'Keine Bilder zum Umbenennen gefunden.',
-    previewColOld:    'Original',
-    previewColNew:    'Neuer Name',
-    previewColReason: 'Grund',
-    previewMore:      n => `… und ${n} weitere`,
-    undoBtn:          '↩ Rückgängig machen',
-    undoDoneMsg:      n => `↩ ${n} Datei(en) wiederhergestellt`,
-    undoNothing:      'Nichts rückgängig zu machen',
-    logCapNote:       (s,t2) => `Anzeige auf ${s} von ${t2} Zeilen begrenzt – vollständig im Export / rename_log.txt`,
-    renameLabel:      'Umbenennung',
-    mtimeToggle:      'Datei-Datum als Fallback',
-    mtimeHint:        'Ohne EXIF: Datei-Änderungsdatum verwenden statt unnamed_ (kann ungenau sein)',
+    photos: { one: '# Foto', other: '# Fotos' },
+    startTitle: 'Welche Fotos sollen umbenannt werden?',
+    startText: 'Wähle einen Ordner. Du siehst jeden neuen Namen, bevor etwas geändert wird.',
+    choose: 'Ordner wählen', addFolder: 'Ordner hinzufügen', scanning: 'Ordner wird gelesen …',
+    formats: 'JPG, PNG, TIFF, WebP', and: ' und ', language: 'Sprache',
+    recent: 'Letzte Läufe', undo: 'Rückgängig', undoBlocked: 'Zuerst den neueren Lauf zurücknehmen',
+    undone: (name, p) => `${name}: ${p} zurückbenannt.`,
+    undoFailed: p => `${p} nicht zurückbenannt, weil der alte Name belegt ist oder die Datei fehlt.`,
+    ownFiles: 'Direkt im Ordner', remove: 'Ordner entfernen', toggle: 'Unterordner anzeigen',
+    noFolderPhotos: 'In diesem Ordner gibt es keine unterstützten Fotos.',
+    preview: 'Vorschau', all: 'Alle', uncertain: 'Ohne Aufnahmedatum', same: 'Bleiben gleich',
+    warn: p => `${p} ohne Aufnahmedatum. Das Datei-Datum ist oft nur der Tag des Downloads.`,
+    dateKeep: 'Namen behalten', dateFile: 'Datei-Datum nehmen',
+    before: n => `bisher ${n}`, staysSame: 'bleibt gleich',
+    original: 'Aufnahmedatum', digitized: 'Digitalisiert am', datetime: 'EXIF-Datum', mtime: 'Datei-Datum', no_exif: 'Kein Aufnahmedatum',
+    pickFolder: 'Links einen Ordner anhaken.', nothingHere: 'Hier ist nichts.',
+    checking: 'Fotos werden geprüft …', checkingN: (a, b) => `${a} von ${b} Fotos geprüft`,
+    unchanged: 'Noch wurde nichts geändert.', allFine: 'Alle Namen passen schon.',
+    go: p => `${p} umbenennen`, outdated: 'Die Vorschau war veraltet und wurde neu berechnet.',
+    runningTitle: 'Fotos werden umbenannt', progress: (a, b) => `${a} von ${b}`,
+    stop: 'Anhalten', stopping: 'Wird angehalten …', stopHint: 'Fertige Fotos bleiben umbenannt und lassen sich zurücknehmen.',
+    doneTitle: p => `${p} umbenannt`, skipped: n => `${n} übersprungen`,
+    doneText: 'Alles erledigt.', doneErrors: 'Übersprungene Fotos sind unverändert.', cancelled: 'Angehalten. Die übrigen Fotos sind unverändert.',
+    logFailed: 'Das Protokoll konnte nicht in jedem Ordner gespeichert werden.',
+    fatal: 'Der Lauf wurde durch einen Fehler beendet.',
+    saveLog: 'Protokoll speichern', logSaved: 'Protokoll gespeichert.', saveFailed: 'Speichern fehlgeschlagen', again: 'Weitere Fotos wählen',
+    exists: 'Name schon vergeben', missing: 'Datei nicht mehr da', denied: 'Kein Schreibzugriff oder Datei geöffnet', toolong: 'Pfad zu lang', other: 'Umbenennen fehlgeschlagen',
+    more: n => `und ${n} weitere`,
   },
   en: {
-    folderHeader:     'Folders',
-    addBtn:           '+ Add',
-    treePlaceholder:  '← Press „+ Add"\nto load a folder.',
-    panelTitle:       'Chosen folders',
-    emptyStateTitle:  'No folder chosen.',
-    emptyStateSubtitle: 'Choose a folder in the tree on the left.',
-    progressLabel:    'Progress',
-    startBtn:         '✨ Rename!',
-    logHeader:        '📋 Rename log',
-    exportBtn:        '⬇ rename_log.txt',
-    logEmpty:         'No renaming started.',
-    colOriginal:      'Original name',
-    colNew:           'New name',
-    colReason:        'Date / Reason',
-    colExif:          'EXIF',
-    statusReady:      'Ready',
-    statusProcessing: 'Processing …',
-    statusDone:       'Done',
-    logFileHint:      '💾 rename_log.txt saved in each folder',
-    settingsTitle:    'Settings',
-    settingsClose:    'Close',
-    languageLabel:    'Language',
-    tagExif:          'EXIF ✓',
-    tagNoExif:        'no EXIF',
-    logEntries:       n  => `${n} entries`,
-    progressDetail:   (d,t) => `${d} / ${t} images renamed`,
-    imagesFound:      n  => `<span>${n}</span> images found`,
-    noImages:         'No images',
-    btnProcessing:    '⏳ Processing …',
-    btnDone:          n  => `✅ Done! ${n} images renamed.`,
-    btnReset:         '🔄 Start over',
-    statusFolders:    (f,i) => `${f} folder · ${i} images total`,
-    statusAfterDone:  (t,u) => `${t} images · ${u} without EXIF`,
-    statusFormats:    '.jpg .jpeg .png .tiff .webp',
-    statusHeicNote:   ' + .heic (enabled)',
-    statusHeicNote2:  ' + .heic (not supported)',
-    scanningFolder:   'Scanning folder …',
-    confirmBtn:       'Yes, rename!',
-    confirmCancel:    'Cancel',
-    reasonNoExif:     'No EXIF/date',
-    reasonError:      'Error',
-    srcOriginal:      'EXIF taken',
-    srcDigitized:     'EXIF digitized',
-    srcDatetime:      'EXIF date',
-    srcMtime:         'File date',
-    scanningPreview:  '🔍 Analyzing images …',
-    previewTitle:     'Preview – Rename',
-    previewSubtitle:  (n,f) => `${n} images in ${f} folder(s) · review and confirm`,
-    previewEmpty:     'No images found to rename.',
-    previewColOld:    'Original',
-    previewColNew:    'New name',
-    previewColReason: 'Reason',
-    previewMore:      n => `… and ${n} more`,
-    undoBtn:          '↩ Undo',
-    undoDoneMsg:      n => `↩ ${n} file(s) restored`,
-    undoNothing:      'Nothing to undo',
-    logCapNote:       (s,t2) => `Showing ${s} of ${t2} rows – full list in export / rename_log.txt`,
-    renameLabel:      'Renaming',
-    mtimeToggle:      'File date as fallback',
-    mtimeHint:        'No EXIF: use file modified date instead of unnamed_ (may be inaccurate)',
+    photos: { one: '# photo', other: '# photos' },
+    startTitle: 'Which photos do you want to rename?',
+    startText: 'Choose a folder. You see every new name before anything is changed.',
+    choose: 'Choose folder', addFolder: 'Add folder', scanning: 'Reading folder …',
+    formats: 'JPG, PNG, TIFF, WebP', and: ' and ', language: 'Language',
+    recent: 'Recent runs', undo: 'Undo', undoBlocked: 'Undo the newer run first',
+    undone: (name, p) => `${name}: ${p} renamed back.`,
+    undoFailed: p => `${p} not renamed back because the old name is taken or the file is gone.`,
+    ownFiles: 'In this folder', remove: 'Remove folder', toggle: 'Show subfolders',
+    noFolderPhotos: 'This folder contains no supported photos.',
+    preview: 'Preview', all: 'All', uncertain: 'No capture date', same: 'Unchanged',
+    warn: p => `${p} without a capture date. The file date is often just the day of the download.`,
+    dateKeep: 'Keep names', dateFile: 'Use file date',
+    before: n => `was ${n}`, staysSame: 'stays the same',
+    original: 'Capture date', digitized: 'Digitized date', datetime: 'EXIF date', mtime: 'File date', no_exif: 'No capture date',
+    pickFolder: 'Tick a folder on the left.', nothingHere: 'Nothing here.',
+    checking: 'Checking photos …', checkingN: (a, b) => `${a} of ${b} photos checked`,
+    unchanged: 'Nothing has been changed yet.', allFine: 'All names are already right.',
+    go: p => `Rename ${p}`, outdated: 'The preview was out of date and has been recalculated.',
+    runningTitle: 'Renaming photos', progress: (a, b) => `${a} of ${b}`,
+    stop: 'Stop', stopping: 'Stopping …', stopHint: 'Finished photos stay renamed and can be undone.',
+    doneTitle: p => `${p} renamed`, skipped: n => `${n} skipped`,
+    doneText: 'All done.', doneErrors: 'Skipped photos are unchanged.', cancelled: 'Stopped. The remaining photos are unchanged.',
+    logFailed: 'The log could not be saved in every folder.',
+    fatal: 'The run was ended by an error.',
+    saveLog: 'Save log', logSaved: 'Log saved.', saveFailed: 'Saving failed', again: 'Choose more photos',
+    exists: 'Name already taken', missing: 'File no longer there', denied: 'No write access, or file is open', toolong: 'Path too long', other: 'Renaming failed',
+    more: n => `and ${n} more`,
   },
   fr: {
-    folderHeader:     'Dossiers',
-    addBtn:           '+ Ajouter',
-    treePlaceholder:  '← Cliquer sur „+ Ajouter"\npour charger un dossier.',
-    panelTitle:       'Dossiers sélectionnés',
-    emptyStateTitle:  'Aucun dossier sélectionné.',
-    emptyStateSubtitle: 'Choisissez un dossier dans l\'arbre à gauche.',
-    progressLabel:    'Progression',
-    startBtn:         '✨ Renommer !',
-    logHeader:        '📋 Journal de renommage',
-    exportBtn:        '⬇ rename_log.txt',
-    logEmpty:         'Aucun renommage démarré.',
-    colOriginal:      'Nom original',
-    colNew:           'Nouveau nom',
-    colReason:        'Date / Raison',
-    colExif:          'EXIF',
-    statusReady:      'Prêt',
-    statusProcessing: 'Traitement …',
-    statusDone:       'Terminé',
-    logFileHint:      '💾 rename_log.txt enregistré dans chaque dossier',
-    settingsTitle:    'Paramètres',
-    settingsClose:    'Fermer',
-    languageLabel:    'Langue',
-    tagExif:          'EXIF ✓',
-    tagNoExif:        'sans EXIF',
-    logEntries:       n  => `${n} entrées`,
-    progressDetail:   (d,t) => `${d} / ${t} images renommées`,
-    imagesFound:      n  => `<span>${n}</span> images trouvées`,
-    noImages:         'Aucune image',
-    btnProcessing:    '⏳ Traitement …',
-    btnDone:          n  => `✅ Terminé ! ${n} images renommées.`,
-    btnReset:         '🔄 Recommencer',
-    statusFolders:    (f,i) => `${f} dossier · ${i} images au total`,
-    statusAfterDone:  (t,u) => `${t} images · ${u} sans EXIF`,
-    statusFormats:    '.jpg .jpeg .png .tiff .webp',
-    statusHeicNote:   ' + .heic (activé)',
-    statusHeicNote2:  ' + .heic (non supporté)',
-    scanningFolder:   'Analyse du dossier …',
-    confirmBtn:       'Oui, renommer !',
-    confirmCancel:    'Annuler',
-    reasonNoExif:     'Sans EXIF/date',
-    reasonError:      'Erreur',
-    srcOriginal:      'EXIF prise',
-    srcDigitized:     'EXIF numérisé',
-    srcDatetime:      'EXIF date',
-    srcMtime:         'Date fichier',
-    scanningPreview:  '🔍 Analyse des images …',
-    previewTitle:     'Aperçu – Renommer',
-    previewSubtitle:  (n,f) => `${n} images dans ${f} dossier(s) · vérifier et confirmer`,
-    previewEmpty:     'Aucune image à renommer trouvée.',
-    previewColOld:    'Original',
-    previewColNew:    'Nouveau nom',
-    previewColReason: 'Raison',
-    previewMore:      n => `… et ${n} de plus`,
-    undoBtn:          '↩ Annuler',
-    undoDoneMsg:      n => `↩ ${n} fichier(s) restauré(s)`,
-    undoNothing:      'Rien à annuler',
-    logCapNote:       (s,t2) => `Affichage de ${s} sur ${t2} lignes – liste complète dans l'export / rename_log.txt`,
-    renameLabel:      'Renommage',
-    mtimeToggle:      'Date du fichier en repli',
-    mtimeHint:        'Sans EXIF : utiliser la date de modification au lieu de unnamed_ (peut être imprécis)',
+    photos: { one: '# photo', other: '# photos' },
+    startTitle: 'Quelles photos voulez-vous renommer ?',
+    startText: 'Choisissez un dossier. Vous voyez chaque nouveau nom avant toute modification.',
+    choose: 'Choisir un dossier', addFolder: 'Ajouter un dossier', scanning: 'Lecture du dossier …',
+    formats: 'JPG, PNG, TIFF, WebP', and: ' et ', language: 'Langue',
+    recent: 'Derniers renommages', undo: 'Annuler', undoBlocked: 'Annulez d’abord le plus récent',
+    undone: (name, p) => `${name} : ancien nom rétabli pour ${p}.`,
+    undoFailed: p => `Ancien nom non rétabli pour ${p} : nom déjà pris ou fichier absent.`,
+    ownFiles: 'Dans ce dossier', remove: 'Retirer le dossier', toggle: 'Afficher les sous-dossiers',
+    noFolderPhotos: 'Ce dossier ne contient aucune photo prise en charge.',
+    preview: 'Aperçu', all: 'Toutes', uncertain: 'Sans date de prise de vue', same: 'Inchangées',
+    warn: p => `${p} sans date de prise de vue. La date du fichier est souvent celle du téléchargement.`,
+    dateKeep: 'Garder les noms', dateFile: 'Utiliser la date du fichier',
+    before: n => `avant : ${n}`, staysSame: 'reste inchangé',
+    original: 'Date de prise de vue', digitized: 'Date de numérisation', datetime: 'Date EXIF', mtime: 'Date du fichier', no_exif: 'Sans date de prise de vue',
+    pickFolder: 'Cochez un dossier à gauche.', nothingHere: 'Rien ici.',
+    checking: 'Vérification des photos …', checkingN: (a, b) => `${a} photos vérifiées sur ${b}`,
+    unchanged: 'Rien n’a encore été modifié.', allFine: 'Tous les noms sont déjà corrects.',
+    go: p => `Renommer ${p}`, outdated: 'L’aperçu n’était plus à jour et a été recalculé.',
+    runningTitle: 'Renommage des photos', progress: (a, b) => `${a} sur ${b}`,
+    stop: 'Arrêter', stopping: 'Arrêt en cours …', stopHint: 'Les photos traitées restent renommées ; vous pouvez annuler.',
+    doneTitle: p => `Terminé : ${p}`, skipped: n => `ignorées : ${n}`,
+    doneText: 'Le renommage est terminé.', doneErrors: 'Les photos ignorées sont inchangées.', cancelled: 'Arrêté. Les autres photos sont inchangées.',
+    logFailed: 'Le journal n’a pas pu être enregistré dans tous les dossiers.',
+    fatal: 'Une erreur a interrompu le renommage.',
+    saveLog: 'Enregistrer le journal', logSaved: 'Journal enregistré.', saveFailed: 'Échec de l’enregistrement', again: 'Choisir d’autres photos',
+    exists: 'Nom déjà utilisé', missing: 'Fichier introuvable', denied: 'Accès refusé ou fichier ouvert', toolong: 'Chemin trop long', other: 'Échec du renommage',
+    more: n => `et ${n} de plus`,
   },
   es: {
-    folderHeader:     'Carpetas',
-    addBtn:           '+ Añadir',
-    treePlaceholder:  '← Pulsar „+ Añadir"\npara cargar una carpeta.',
-    panelTitle:       'Carpetas elegidas',
-    emptyStateTitle:  'Ninguna carpeta elegida.',
-    emptyStateSubtitle: 'Elige una carpeta en el árbol de la izquierda.',
-    progressLabel:    'Progreso',
-    startBtn:         '✨ ¡Renombrar!',
-    logHeader:        '📋 Registro de renombrado',
-    exportBtn:        '⬇ rename_log.txt',
-    logEmpty:         'No se ha iniciado ningún renombrado.',
-    colOriginal:      'Nombre original',
-    colNew:           'Nuevo nombre',
-    colReason:        'Fecha / Motivo',
-    colExif:          'EXIF',
-    statusReady:      'Listo',
-    statusProcessing: 'Procesando …',
-    statusDone:       'Hecho',
-    logFileHint:      '💾 rename_log.txt guardado en cada carpeta',
-    settingsTitle:    'Ajustes',
-    settingsClose:    'Cerrar',
-    languageLabel:    'Idioma',
-    tagExif:          'EXIF ✓',
-    tagNoExif:        'sin EXIF',
-    logEntries:       n  => `${n} entradas`,
-    progressDetail:   (d,t) => `${d} / ${t} imágenes renombradas`,
-    imagesFound:      n  => `<span>${n}</span> imágenes encontradas`,
-    noImages:         'Sin imágenes',
-    btnProcessing:    '⏳ Procesando …',
-    btnDone:          n  => `✅ ¡Hecho! ${n} imágenes renombradas.`,
-    btnReset:         '🔄 Empezar de nuevo',
-    statusFolders:    (f,i) => `${f} carpeta · ${i} imágenes en total`,
-    statusAfterDone:  (t,u) => `${t} imágenes · ${u} sin EXIF`,
-    statusFormats:    '.jpg .jpeg .png .tiff .webp',
-    statusHeicNote:   ' + .heic (habilitado)',
-    statusHeicNote2:  ' + .heic (no compatible)',
-    scanningFolder:   'Escaneando carpeta …',
-    confirmBtn:       '¡Sí, renombrar!',
-    confirmCancel:    'Cancelar',
-    reasonNoExif:     'Sin EXIF/fecha',
-    reasonError:      'Error',
-    srcOriginal:      'EXIF captura',
-    srcDigitized:     'EXIF digitalizado',
-    srcDatetime:      'EXIF fecha',
-    srcMtime:         'Fecha archivo',
-    scanningPreview:  '🔍 Analizando imágenes …',
-    previewTitle:     'Vista previa – Renombrar',
-    previewSubtitle:  (n,f) => `${n} imágenes en ${f} carpeta(s) · revisar y confirmar`,
-    previewEmpty:     'No se encontraron imágenes para renombrar.',
-    previewColOld:    'Original',
-    previewColNew:    'Nombre nuevo',
-    previewColReason: 'Motivo',
-    previewMore:      n => `… y ${n} más`,
-    undoBtn:          '↩ Deshacer',
-    undoDoneMsg:      n => `↩ ${n} archivo(s) restaurado(s)`,
-    undoNothing:      'Nada que deshacer',
-    logCapNote:       (s,t2) => `Mostrando ${s} de ${t2} filas – lista completa en exportación / rename_log.txt`,
-    renameLabel:      'Renombrado',
-    mtimeToggle:      'Fecha de archivo como respaldo',
-    mtimeHint:        'Sin EXIF: usar fecha de modificación en vez de unnamed_ (puede ser impreciso)',
+    photos: { one: '# foto', other: '# fotos' },
+    startTitle: '¿Qué fotos quieres renombrar?',
+    startText: 'Elige una carpeta. Verás cada nombre nuevo antes de cambiar nada.',
+    choose: 'Elegir carpeta', addFolder: 'Añadir carpeta', scanning: 'Leyendo la carpeta …',
+    formats: 'JPG, PNG, TIFF, WebP', and: ' y ', language: 'Idioma',
+    recent: 'Últimos cambios', undo: 'Deshacer', undoBlocked: 'Deshaz antes el cambio más reciente',
+    undone: (name, p) => `${name}: nombre anterior restaurado en ${p}.`,
+    undoFailed: p => `Sin restaurar: ${p}, porque el nombre está ocupado o falta el archivo.`,
+    ownFiles: 'En esta carpeta', remove: 'Quitar carpeta', toggle: 'Mostrar subcarpetas',
+    noFolderPhotos: 'Esta carpeta no contiene fotos compatibles.',
+    preview: 'Vista previa', all: 'Todas', uncertain: 'Sin fecha de captura', same: 'Sin cambios',
+    warn: p => `${p} sin fecha de captura. La fecha del archivo suele ser solo el día de la descarga.`,
+    dateKeep: 'Conservar nombres', dateFile: 'Usar fecha del archivo',
+    before: n => `antes ${n}`, staysSame: 'no cambia',
+    original: 'Fecha de captura', digitized: 'Fecha de digitalización', datetime: 'Fecha EXIF', mtime: 'Fecha del archivo', no_exif: 'Sin fecha de captura',
+    pickFolder: 'Marca una carpeta a la izquierda.', nothingHere: 'Aquí no hay nada.',
+    checking: 'Comprobando fotos …', checkingN: (a, b) => `${a} de ${b} fotos comprobadas`,
+    unchanged: 'Todavía no se ha cambiado nada.', allFine: 'Todos los nombres ya son correctos.',
+    go: p => `Renombrar ${p}`, outdated: 'La vista previa estaba desactualizada y se ha recalculado.',
+    runningTitle: 'Renombrando fotos', progress: (a, b) => `${a} de ${b}`,
+    stop: 'Detener', stopping: 'Deteniendo …', stopHint: 'Las fotos ya renombradas se quedan así y se pueden deshacer.',
+    doneTitle: p => `Listo: ${p}`, skipped: n => `omitidas: ${n}`,
+    doneText: 'El cambio de nombre ha terminado.', doneErrors: 'Las fotos omitidas no han cambiado.', cancelled: 'Detenido. Las demás fotos no han cambiado.',
+    logFailed: 'No se pudo guardar el registro en todas las carpetas.',
+    fatal: 'Un error ha interrumpido el proceso.',
+    saveLog: 'Guardar registro', logSaved: 'Registro guardado.', saveFailed: 'Error al guardar', again: 'Elegir más fotos',
+    exists: 'Nombre ya ocupado', missing: 'El archivo ya no está', denied: 'Sin acceso de escritura o archivo abierto', toolong: 'Ruta demasiado larga', other: 'Error al renombrar',
+    more: n => `y ${n} más`,
   },
   pl: {
-    folderHeader:     'Foldery',
-    addBtn:           '+ Dodaj',
-    treePlaceholder:  '← Naciśnij „+ Dodaj",\naby załadować folder.',
-    panelTitle:       'Wybrane foldery',
-    emptyStateTitle:  'Nie wybrano folderu.',
-    emptyStateSubtitle: 'Wybierz folder z drzewa po lewej stronie.',
-    progressLabel:    'Postęp',
-    startBtn:         '✨ Przemianuj!',
-    logHeader:        '📋 Dziennik przemianowań',
-    exportBtn:        '⬇ rename_log.txt',
-    logEmpty:         'Nie rozpoczęto przemianowywania.',
-    colOriginal:      'Oryginalna nazwa',
-    colNew:           'Nowa nazwa',
-    colReason:        'Data / Powód',
-    colExif:          'EXIF',
-    statusReady:      'Gotowy',
-    statusProcessing: 'Przetwarzanie …',
-    statusDone:       'Gotowe',
-    logFileHint:      '💾 rename_log.txt zapisany w każdym folderze',
-    settingsTitle:    'Ustawienia',
-    settingsClose:    'Zamknij',
-    languageLabel:    'Język',
-    tagExif:          'EXIF ✓',
-    tagNoExif:        'brak EXIF',
-    logEntries:       n  => `${n} wpisów`,
-    progressDetail:   (d,t) => `${d} / ${t} zdjęć przemianowanych`,
-    imagesFound:      n  => `<span>${n}</span> zdjęć znalezionych`,
-    noImages:         'Brak zdjęć',
-    btnProcessing:    '⏳ Przetwarzanie …',
-    btnDone:          n  => `✅ Gotowe! ${n} zdjęć przemianowanych.`,
-    btnReset:         '🔄 Zacznij od nowa',
-    statusFolders:    (f,i) => `${f} folder · ${i} zdjęć łącznie`,
-    statusAfterDone:  (t,u) => `${t} zdjęć · ${u} bez EXIF`,
-    statusFormats:    '.jpg .jpeg .png .tiff .webp',
-    statusHeicNote:   ' + .heic (włączone)',
-    statusHeicNote2:  ' + .heic (nie obsługiwane)',
-    scanningFolder:   'Skanowanie folderu …',
-    confirmBtn:       'Tak, zmień nazwy!',
-    confirmCancel:    'Anuluj',
-    reasonNoExif:     'Brak EXIF/daty',
-    reasonError:      'Błąd',
-    srcOriginal:      'EXIF zdjęcie',
-    srcDigitized:     'EXIF cyfrowe',
-    srcDatetime:      'EXIF data',
-    srcMtime:         'Data pliku',
-    scanningPreview:  '🔍 Analizowanie zdjęć …',
-    previewTitle:     'Podgląd – Zmiana nazw',
-    previewSubtitle:  (n,f) => `${n} zdjęć w ${f} folder(ach) · sprawdź i potwierdź`,
-    previewEmpty:     'Nie znaleziono zdjęć do zmiany nazwy.',
-    previewColOld:    'Oryginał',
-    previewColNew:    'Nowa nazwa',
-    previewColReason: 'Powód',
-    previewMore:      n => `… i ${n} więcej`,
-    undoBtn:          '↩ Cofnij',
-    undoDoneMsg:      n => `↩ Przywrócono ${n} plik(ów)`,
-    undoNothing:      'Nie ma czego cofnąć',
-    logCapNote:       (s,t2) => `Pokazano ${s} z ${t2} wierszy – pełna lista w eksporcie / rename_log.txt`,
-    renameLabel:      'Zmiana nazw',
-    mtimeToggle:      'Data pliku jako rezerwa',
-    mtimeHint:        'Bez EXIF: użyj daty modyfikacji zamiast unnamed_ (może być niedokładne)',
+    photos: { one: '# zdjęcie', few: '# zdjęcia', other: '# zdjęć' },
+    startTitle: 'Którym zdjęciom zmienić nazwy?',
+    startText: 'Wybierz folder. Zobaczysz każdą nową nazwę, zanim cokolwiek się zmieni.',
+    choose: 'Wybierz folder', addFolder: 'Dodaj folder', scanning: 'Odczytywanie folderu …',
+    formats: 'JPG, PNG, TIFF, WebP', and: ' i ', language: 'Język',
+    recent: 'Ostatnie zmiany', undo: 'Cofnij', undoBlocked: 'Najpierw cofnij nowszą zmianę',
+    undone: (name, p) => `${name}: przywrócono nazwy (${p}).`,
+    undoFailed: p => `Nie przywrócono: ${p}. Stara nazwa jest zajęta albo brakuje pliku.`,
+    ownFiles: 'W tym folderze', remove: 'Usuń folder z listy', toggle: 'Pokaż podfoldery',
+    noFolderPhotos: 'W tym folderze nie ma obsługiwanych zdjęć.',
+    preview: 'Podgląd', all: 'Wszystkie', uncertain: 'Bez daty wykonania', same: 'Bez zmian',
+    warn: p => `Bez daty wykonania: ${p}. Data pliku to często tylko dzień pobrania.`,
+    dateKeep: 'Zachowaj nazwy', dateFile: 'Użyj daty pliku',
+    before: n => `wcześniej ${n}`, staysSame: 'bez zmian',
+    original: 'Data wykonania', digitized: 'Data digitalizacji', datetime: 'Data EXIF', mtime: 'Data pliku', no_exif: 'Brak daty wykonania',
+    pickFolder: 'Zaznacz folder po lewej.', nothingHere: 'Nic tu nie ma.',
+    checking: 'Sprawdzanie zdjęć …', checkingN: (a, b) => `Sprawdzono ${a} z ${b}`,
+    unchanged: 'Nic jeszcze nie zmieniono.', allFine: 'Wszystkie nazwy są już prawidłowe.',
+    go: p => `Zmień nazwy: ${p}`, outdated: 'Podgląd był nieaktualny i został obliczony ponownie.',
+    runningTitle: 'Zmienianie nazw zdjęć', progress: (a, b) => `${a} z ${b}`,
+    stop: 'Zatrzymaj', stopping: 'Zatrzymywanie …', stopHint: 'Gotowe zdjęcia zachowają nowe nazwy; można to cofnąć.',
+    doneTitle: p => `Zmieniono nazwy: ${p}`, skipped: n => `pominięto: ${n}`,
+    doneText: 'Gotowe.', doneErrors: 'Pominięte zdjęcia pozostały bez zmian.', cancelled: 'Zatrzymano. Pozostałe zdjęcia są bez zmian.',
+    logFailed: 'Nie udało się zapisać dziennika w każdym folderze.',
+    fatal: 'Błąd przerwał zmianę nazw.',
+    saveLog: 'Zapisz dziennik', logSaved: 'Dziennik zapisany.', saveFailed: 'Zapis nie powiódł się', again: 'Wybierz kolejne zdjęcia',
+    exists: 'Nazwa jest już zajęta', missing: 'Pliku już nie ma', denied: 'Brak prawa zapisu lub plik jest otwarty', toolong: 'Zbyt długa ścieżka', other: 'Zmiana nazwy nie powiodła się',
+    more: n => `i ${n} więcej`,
   },
 };
 
-// ── Language ───────────────────────────────────────────────────────────────────
-let currentLang = localStorage.getItem('lang') || 'de';
-
-function t(key, ...args) {
-  const val = STRINGS[currentLang][key];
-  return typeof val === 'function' ? val(...args) : val;
-}
-
-function setLanguage(lang) {
-  currentLang = lang;
-  localStorage.setItem('lang', lang);
-
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const val = STRINGS[lang][key];
-    if (val !== undefined && typeof val === 'string') el.textContent = val;
-  });
-
-  document.getElementById('treePlaceholder').innerHTML =
-    '<div class="tree-placeholder-arrow">←</div>' +
-    t('treePlaceholder').replace('\n', '<br>').replace('← ', '');
-
-  document.getElementById('logCount').textContent = t('logEntries', logEntries.length);
-  document.getElementById('progressDetail').textContent = t('progressDetail', 0, 0);
-  document.getElementById('statusTxt').textContent = t('statusReady');
-
-  let formats = t('statusFormats');
-  if (typeof window._heicSupported !== 'undefined') {
-    formats += window._heicSupported ? t('statusHeicNote') : t('statusHeicNote2');
-  }
-  document.getElementById('statusDetail').textContent = formats;
-
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.lang === lang);
-  });
-}
-
-// ── Settings ──────────────────────────────────────────────────────────────────
-function toggleSettings() {
-  document.getElementById('settingsOverlay').classList.toggle('open');
-}
-function closeSettingsOnBackdrop(e) {
-  if (e.target === document.getElementById('settingsOverlay')) toggleSettings();
-}
-
 // ── State ─────────────────────────────────────────────────────────────────────
-let rootNodes    = [];
-let checkedPaths = new Set();
-let logEntries   = [];
-let isRunning    = false;
-let mtimeFallback = localStorage.getItem('mtimeFallback') !== 'false';  // default on
+const $ = id => document.getElementById(id);
+const api = () => window.pywebview.api;
 
-function setMtimeFallback(enabled) {
-  mtimeFallback = enabled;
-  localStorage.setItem('mtimeFallback', enabled ? 'true' : 'false');
-}
+let lang = 'de';
+let screen = 'start';          // start | review | running | done
+let heic = false;
+let dateMode = 'keep';         // photos without capture date: keep | file
+let roots = [];                // folder trees from scan_folder()
+let checked = new Set();       // folders whose OWN photos are selected
+let open = new Set();          // expanded folders
+let plan = null;               // counts of the current plan, null while computing
+let previewSeq = 0;
+let view = 'all';              // all | uncertain | same
+let checking = null;           // [done, total] while the plan is computed
+let notice = '';               // key of a one-off footer message
+let message = null;            // () => text on the start screen
+let progress = [0, 0];
+let stopping = false;
+let summary = null;            // result of the last run
+let history = [];
 
-// ── Wait for pywebview API ────────────────────────────────────────────────────
-function waitForApi(cb) {
-  if (window.pywebview && window.pywebview.api) { cb(); return; }
-  setTimeout(() => waitForApi(cb), 50);
-}
-
-// ── Add folder ────────────────────────────────────────────────────────────────
-document.getElementById('addBtn').addEventListener('click', async () => {
-  const path = await window.pywebview.api.select_folder();
-  if (!path) return;
-
-  document.getElementById('tree').innerHTML =
-    `<div style="padding:16px 12px;color:var(--muted);font-size:11px;opacity:0.5;text-align:center;">${t('scanningFolder')}</div>`;
-
-  const node = await window.pywebview.api.scan_folder(path);
-  if (!node) return;
-
-  rootNodes.push(node);
-  rebuildTree();
-
-  // A leftover undo sidecar means a previous run can still be reverted,
-  // even across an app restart — surface the Undo button if so.
-  const undoInfo = await window.pywebview.api.check_undo(rootNodes.map(n => n.path));
-  const undoBtn = document.getElementById('undoBtn');
-  if (undoInfo.available && !document.getElementById('startBtn').classList.contains('done')) {
-    undoBtn.style.display = '';
-    undoBtn.disabled = false;
-    undoBtn.textContent = t('undoBtn');
-  }
-});
-
-// ── Tree ──────────────────────────────────────────────────────────────────────
-function rebuildTree() {
-  const container = document.getElementById('tree');
-  container.innerHTML = '';
-  rootNodes.forEach(n => renderNode(n, container, true));
-}
-
-function renderNode(node, container, isRoot = false) {
-  const hasChildren = node.children && node.children.length > 0;
-  const nodeEl = document.createElement('div');
-  nodeEl.className = 'node';
-
-  const row = document.createElement('div');
-  row.className = 'node-row';
-
-  const chevron = document.createElement('div');
-  chevron.className = 'chevron' + (hasChildren ? '' : ' leaf');
-  chevron.textContent = '▶';
-
-  const cbWrap = document.createElement('label');
-  cbWrap.className = 'cb-wrap';
-  cbWrap.onclick = e => e.stopPropagation();
-
-  const cb = document.createElement('input');
-  cb.type = 'checkbox';
-  cb.checked = checkedPaths.has(node.path);
-  cb.addEventListener('change', () => {
-    toggleCheckRecursive(node, cb.checked);
-    updatePanel();
-  });
-  cbWrap.appendChild(cb);
-
-  const icon = document.createElement('span');
-  icon.className = 'folder-icon';
-  icon.textContent = hasChildren ? '📁' : '🗂';
-
-  const nameEl = document.createElement('span');
-  nameEl.className = 'node-name';
-  nameEl.textContent = node.name;
-
-  const badge = document.createElement('span');
-  badge.className = 'img-badge' + (node.images === 0 ? ' none' : '');
-  badge.textContent = node.images > 0 ? node.images + ' 🖼' : '—';
-
-  row.appendChild(chevron);
-  row.appendChild(cbWrap);
-  row.appendChild(icon);
-  row.appendChild(nameEl);
-  row.appendChild(badge);
-
-  if (isRoot) {
-    const removeBtn = document.createElement('button');
-    removeBtn.className = 'node-remove';
-    removeBtn.textContent = '✕';
-    removeBtn.title = 'Remove folder';
-    removeBtn.onclick = e => { e.stopPropagation(); removeRootNode(node); };
-    row.appendChild(removeBtn);
-  }
-
-  row.addEventListener('click', () => {
-    if (!hasChildren) return;
-    const childrenEl = nodeEl.querySelector(':scope > .children');
-    const isOpen = childrenEl.classList.toggle('open');
-    chevron.classList.toggle('open', isOpen);
-    icon.textContent = isOpen ? '📂' : '📁';
-  });
-
-  nodeEl.appendChild(row);
-
-  if (hasChildren) {
-    const childrenDiv = document.createElement('div');
-    childrenDiv.className = 'children';
-    node.children.forEach(child => renderNode(child, childrenDiv, false));
-    nodeEl.appendChild(childrenDiv);
-  }
-
-  container.appendChild(nodeEl);
-}
-
-function toggleCheckRecursive(node, checked) {
-  if (checked) checkedPaths.add(node.path);
-  else         checkedPaths.delete(node.path);
-  if (node.children) node.children.forEach(c => toggleCheckRecursive(c, checked));
-  const cb = document.querySelector(`input[type=checkbox][data-path="${node.path}"]`);
-  if (cb) cb.checked = checked;
-}
-
-function getCheckedNodes() {
-  const result = [];
-  function walk(nodes) {
-    nodes.forEach(n => {
-      if (checkedPaths.has(n.path)) result.push(n);
-      if (n.children) walk(n.children);
-    });
-  }
-  walk(rootNodes);
-  return result;
-}
-
-// ── Panel ─────────────────────────────────────────────────────────────────────
-function updatePanel() {
-  const nodes = getCheckedNodes();
-  const list  = document.getElementById('summaryList');
-  const empty = document.getElementById('emptyState');
-  const btn   = document.getElementById('startBtn');
-
-  Array.from(list.querySelectorAll('.summary-item')).forEach(e => e.remove());
-
-  if (nodes.length === 0) {
-    empty.style.display = '';
-    btn.disabled = true;
-    document.getElementById('statusDetail').textContent = t('statusFormats');
-    resetProgress();
-    return;
-  }
-
-  empty.style.display = 'none';
-  btn.disabled = false;
-
-  let total = 0;
-  nodes.forEach((n, i) => {
-    const item = document.createElement('div');
-    item.className = 'summary-item';
-    item.style.animationDelay = (i * 0.04) + 's';
-    item.innerHTML = `
-      <div class="summary-path">${n.path}</div>
-      <div class="summary-count">${n.images > 0 ? t('imagesFound', n.images) : t('noImages')}</div>
-    `;
-    list.appendChild(item);
-    total += n.images;
-  });
-
-  document.getElementById('statusDetail').textContent = t('statusFolders', nodes.length, total);
-  document.getElementById('progressDetail').textContent = t('progressDetail', 0, total);
-}
-
-function resetProgress() {
-  document.getElementById('progressFill').style.width = '0%';
-  document.getElementById('pctLabel').textContent = '0%';
-  document.getElementById('progressDetail').textContent = t('progressDetail', 0, 0);
-}
-
-// ── Reason localisation ───────────────────────────────────────────────────────
-// Backend sends a neutral reasonCode + dateStr; the UI builds the label so
-// it follows the active language (no hard-coded German from the backend).
-const _SRC_KEYS = {
-  original:  'srcOriginal',
-  digitized: 'srcDigitized',
-  datetime:  'srcDatetime',
-  mtime:     'srcMtime',
+const t = (key, ...args) => {
+  const value = STRINGS[lang][key];
+  return typeof value === 'function' ? value(...args) : value;
 };
-function reasonText(code, dateStr) {
-  if (code === 'no_exif') return t('reasonNoExif');
-  if (code === 'error')   return t('reasonError') + (dateStr ? ': ' + dateStr : '');
-  const label = _SRC_KEYS[code] ? t(_SRC_KEYS[code]) : code;
-  return dateStr ? `${dateStr} · ${label}` : label;
-}
-
-// ── Progress callback (batched) ───────────────────────────────────────────────
-// The backend pushes entries in batches (one IPC call per N files instead of
-// per file). The log DOM is capped at LOG_RENDER_CAP rows so huge runs stay
-// responsive; logEntries keeps the full data for export / rename_log.txt.
-const LOG_RENDER_CAP = 1000;
-
-function buildLogRow(oldName, newName, reason, hasExif, reasonCode) {
-  const cls = newName.startsWith('unnamed_') ? 'unnamed'
-            : reasonCode === 'mtime' ? 'mtime' : '';
-  const tr = document.createElement('tr');
-  tr.innerHTML = `
-    <td class="td-old">${oldName}</td>
-    <td class="td-arrow">→</td>
-    <td class="td-new ${cls}">${newName}</td>
-    <td class="td-reason">${reason}</td>
-    <td><span class="tag ${hasExif ? 'exif' : 'noexif'}">${hasExif ? t('tagExif') : t('tagNoExif')}</span></td>
-  `;
-  return tr;
-}
-
-window._onProgressBatch = function(batch) {
-  const pct = Math.round((batch.done / batch.total) * 100);
-  document.getElementById('progressFill').style.width = pct + '%';
-  document.getElementById('pctLabel').textContent = pct + '%';
-  document.getElementById('progressDetail').textContent =
-    t('progressDetail', batch.done, batch.total);
-
-  document.getElementById('logTable').style.display = '';
-  document.getElementById('logEmpty').style.display = 'none';
-
-  const tbody = document.getElementById('logTableBody');
-  const frag = document.createDocumentFragment();
-  for (const e of batch.entries) {
-    const reason = reasonText(e.reasonCode, e.dateStr);
-    logEntries.push({ oldName: e.oldName, newName: e.newName, reason, hasExif: e.hasExif });
-    if (logEntries.length <= LOG_RENDER_CAP) {
-      frag.appendChild(buildLogRow(e.oldName, e.newName, reason, e.hasExif, e.reasonCode));
-    }
-  }
-  if (frag.childNodes.length) tbody.appendChild(frag);
-
-  document.getElementById('logCount').textContent = t('logEntries', logEntries.length);
-
-  if (logEntries.length > LOG_RENDER_CAP) {
-    const more = document.getElementById('logMore');
-    more.style.display = '';
-    more.textContent = t('logCapNote', LOG_RENDER_CAP, logEntries.length);
-  }
-
-  const body = document.getElementById('logBody');
-  body.scrollTop = body.scrollHeight;
+const num = n => n.toLocaleString(lang);
+const photos = n => {
+  const forms = STRINGS[lang].photos;
+  return (forms[new Intl.PluralRules(lang).select(n)] || forms.other).replace('#', num(n));
 };
 
-function toggleLog() {
-  document.getElementById('logBody').classList.toggle('open');
-  document.getElementById('logChevron').classList.toggle('open');
+// File and folder names are untrusted: they only ever go through textContent.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
 }
 
-function exportLog() {
-  if (logEntries.length === 0) return;
-  const lines = [
-    '='.repeat(70),
-    '  Photo Renamer – Rename log',
-    `  ${new Date().toLocaleString()}`,
-    '='.repeat(70), '',
-    `${'Original'.padEnd(30)} ${'New name'.padEnd(30)} ${'Date / Reason'.padEnd(25)} EXIF`,
-    '-'.repeat(100),
-    ...logEntries.map(e =>
-      `${e.oldName.padEnd(30)} ${e.newName.padEnd(30)} ${e.reason.padEnd(25)} ${e.hasExif ? 'Yes' : 'No'}`
-    ),
-    '', '-'.repeat(100),
-    `Total: ${logEntries.length} · ${logEntries.filter(e => !e.hasExif).length} without EXIF`,
-    '='.repeat(70),
-  ];
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'rename_log.txt';
-  a.click();
+// ── Rendering ─────────────────────────────────────────────────────────────────
+function show(next) {
+  screen = next;
+  render();
 }
 
-// ── Remove root node ──────────────────────────────────────────────────────────
-function removeRootNode(node) {
-  const idx = rootNodes.indexOf(node);
-  if (idx !== -1) {
-    rootNodes.splice(idx, 1);
-    rebuildTree();
-    updatePanel();
+function render() {
+  document.documentElement.lang = lang;
+  $('lang').value = lang;
+  $('lang').setAttribute('aria-label', t('language'));
+  document.querySelectorAll('[data-t]').forEach(n => { n.textContent = t(n.dataset.t); });
+  for (const id of ['start', 'review', 'running', 'done']) $(id).hidden = screen !== id;
+
+  if (screen === 'start') renderStart();
+  if (screen === 'review') { renderTree(); renderPreviewHead(); }
+  if (screen === 'running') renderProgress();
+  if (screen === 'done') renderDone();
+  renderFooter();
+}
+
+function renderFooter() {
+  $('saveLog').hidden = $('again').hidden = screen !== 'done';
+  $('stop').hidden = screen !== 'running';
+  $('stop').disabled = stopping;
+  $('go').hidden = screen !== 'review';
+
+  let text = '';
+  if (screen === 'start') text = t('formats') + (heic ? t('and') + 'HEIC' : '');
+  if (screen === 'running') text = t(stopping ? 'stopping' : 'stopHint');
+  if (screen === 'done' && notice) text = notice;
+  if (screen === 'review') {
+    if (!plan) text = checking ? t('checkingN', num(checking[0]), num(checking[1])) : t('checking');
+    else if (notice) text = t(notice);
+    else text = plan.total && !plan.changeCount ? t('allFine') : t('unchanged');
+    $('go').disabled = !plan || !plan.changeCount;
+    $('go').textContent = t('go', photos(plan ? plan.changeCount : 0));
   }
+  $('footText').textContent = text;
 }
 
-// ── Preview dialog ─────────────────────────────────────────────────────────────
-// The backend keeps the full operation list server-side and only sends a
-// capped slice for display (preview.operations) plus preview.total /
-// preview.folderCount. start_renaming() then needs no arguments — it works
-// off the cached list, so the full array never crosses the bridge twice.
-let previewTotal = 0;
+function renderStart() {
+  $('message').hidden = !message;
+  $('message').textContent = message ? message() : '';
+  renderHistory();
+}
 
-function showPreviewDialog(preview) {
-  const ops = preview.operations;
-  previewTotal = preview.total;
-
-  document.getElementById('previewTitle').textContent = t('previewTitle');
-  document.getElementById('previewSub').textContent =
-    t('previewSubtitle', preview.total, preview.folderCount);
-  document.getElementById('pvColOld').textContent = t('previewColOld');
-  document.getElementById('pvColNew').textContent = t('previewColNew');
-  document.getElementById('pvColReason').textContent = t('previewColReason');
-
-  const body = document.getElementById('previewBody');
-  const emptyEl = document.getElementById('previewEmpty');
-  const tableEl = document.getElementById('previewTable');
-  const confirmBtn = document.getElementById('previewConfirmBtn');
-  const scroll = tableEl.parentElement;
-  body.innerHTML = '';
-  const oldMore = scroll.querySelector('.preview-more');
-  if (oldMore) oldMore.remove();
-
-  if (preview.total === 0) {
-    tableEl.style.display = 'none';
-    emptyEl.style.display = '';
-    emptyEl.textContent = t('previewEmpty');
-    confirmBtn.disabled = true;
-  } else {
-    tableEl.style.display = '';
-    emptyEl.style.display = 'none';
-    confirmBtn.disabled = false;
-
-    body.innerHTML = ops.map(o => {
-      const warn = o.newName.startsWith('unnamed_') || o.reasonCode === 'mtime';
-      const noop = o.oldName === o.newName;
-      return `<tr>
-        <td class="pv-old" title="${o.oldName}">${o.oldName}</td>
-        <td class="pv-arrow">→</td>
-        <td class="pv-new ${warn ? 'warn' : ''}" title="${o.newName}">${noop ? '=' : o.newName}</td>
-        <td class="pv-reason">${reasonText(o.reasonCode, o.dateStr)}</td>
-      </tr>`;
-    }).join('');
-
-    if (preview.total > ops.length) {
-      const more = document.createElement('div');
-      more.className = 'preview-more';
-      more.textContent = t('previewMore', preview.total - ops.length);
-      scroll.appendChild(more);
+function renderHistory() {
+  document.querySelectorAll('.history').forEach(box => {
+    box.replaceChildren();
+    if (!history.length) return;
+    box.append(el('h3', { textContent: t('recent') }));
+    for (const run of history) {
+      const when = new Date(run.created.replace(' ', 'T'));
+      const time = isNaN(when) ? run.created
+        : when.toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
+      const button = el('button', { textContent: t('undo'), disabled: run.blocked });
+      if (run.blocked) button.title = t('undoBlocked');
+      button.onclick = () => undo(run, button);
+      box.append(el('div', { className: 'run', title: run.path },
+        el('div', {}, `${run.name}, ${photos(run.count)}`,
+          el('small', { textContent: run.blocked ? `${time} · ${t('undoBlocked')}` : time })),
+        button));
     }
+  });
+}
+
+function renderProgress() {
+  $('bar').max = progress[1] || 1;
+  $('bar').value = progress[0];
+  $('count').textContent = t('progress', num(progress[0]), num(progress[1]));
+}
+
+function renderDone() {
+  $('doneTitle').textContent = t('doneTitle', photos(summary.renamed))
+    + (summary.errors ? ', ' + t('skipped', num(summary.errors)) : '');
+  $('doneText').textContent = summary.cancelled ? t('cancelled')
+    : summary.fatal ? '' : summary.errors ? t('doneErrors') : t('doneText');
+
+  const box = $('problems');
+  box.replaceChildren();
+  if (summary.fatal) {
+    box.append(el('div', { className: 'problem' },
+      el('b', { textContent: t('fatal') }), el('div', { textContent: summary.fatal })));
   }
-  document.getElementById('confirmOverlay').classList.add('open');
-}
-
-function closeConfirm() {
-  document.getElementById('confirmOverlay').classList.remove('open');
-}
-
-function closeConfirmOnBackdrop(e) {
-  if (e.target === document.getElementById('confirmOverlay')) closeConfirm();
-}
-
-function proceedRename() {
-  closeConfirm();
-  if (previewTotal > 0) {
-    _beginRenaming();
+  const groups = new Map();
+  for (const item of summary.errorItems) {
+    if (!groups.has(item.code)) groups.set(item.code, []);
+    groups.get(item.code).push(item);
   }
-  previewTotal = 0;
+  for (const [code, items] of groups) {
+    const list = el('ul');
+    for (const item of items) {
+      list.append(el('li', {
+        title: item.detail,
+        textContent: `${folderLabel(item.folder)} / ${item.oldName} → ${item.newName}`,
+      }));
+    }
+    box.append(el('div', { className: 'problem' }, el('b', { textContent: t(code) }), list));
+  }
+  if (summary.errors > summary.errorItems.length) {
+    box.append(el('p', { textContent: t('more', num(summary.errors - summary.errorItems.length)) }));
+  }
+  if (summary.logFailed) {
+    box.append(el('div', { className: 'problem' }, el('b', { textContent: t('logFailed') })));
+  }
+  renderHistory();
 }
 
-// ── Start button handler ───────────────────────────────────────────────────────
-function handleStartBtn() {
-  const btn = document.getElementById('startBtn');
-  if (btn.classList.contains('done')) {
-    resetAll();
+// ── Folder tree ───────────────────────────────────────────────────────────────
+const subfolders = node => node.children.filter(c => c.images > 0);
+
+// true | false | null (some)
+function checkState(node) {
+  const states = subfolders(node).map(checkState);
+  if (node.ownImages) states.push(checked.has(node.path));
+  return states.every(s => s === states[0]) ? !!states[0] && states[0] : null;
+}
+
+function setChecked(node, on) {
+  if (on) checked.add(node.path); else checked.delete(node.path);
+  subfolders(node).forEach(c => setChecked(c, on));
+}
+
+function renderTree() {
+  const tree = $('tree');
+  const focused = document.activeElement && document.activeElement.dataset.key;
+  const scroll = tree.scrollTop;
+  tree.replaceChildren();
+  roots.forEach(root => renderNode(root, 0, root));
+  tree.scrollTop = scroll;
+  if (focused) {
+    const again = [...tree.querySelectorAll('[data-key]')].find(n => n.dataset.key === focused);
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+function renderNode(node, depth, root) {
+  const folders = subfolders(node);
+  const expandable = folders.length > 0;
+  const row = el('div', { className: 'node', title: node.path });
+  row.style.paddingLeft = depth * 18 + 'px';
+
+  if (expandable) {
+    const toggle = el('button', { className: 'toggle', ariaLabel: t('toggle') });
+    toggle.setAttribute('aria-expanded', open.has(node.path));
+    toggle.dataset.key = 'toggle:' + node.path;
+    toggle.onclick = () => {
+      if (!open.delete(node.path)) open.add(node.path);
+      renderTree();
+    };
+    row.append(toggle);
   } else {
-    startRename();
+    row.append(el('span', { className: 'gap' }));
   }
+
+  const state = checkState(node);
+  row.append(checkbox('all:' + node.path, node.name, node.images, state,
+    on => setChecked(node, on)));
+  if (node === root) {
+    const remove = el('button', { textContent: '×', title: t('remove'), ariaLabel: t('remove') });
+    remove.onclick = () => removeRoot(node);
+    row.append(remove);
+  }
+  $('tree').append(row);
+
+  if (!expandable || !open.has(node.path)) return;
+  if (node.ownImages) {   // photos next to the subfolders get their own checkbox
+    const own = el('div', { className: 'node', title: node.path }, el('span', { className: 'gap' }),
+      checkbox('own:' + node.path, t('ownFiles'), node.ownImages, checked.has(node.path),
+        on => { if (on) checked.add(node.path); else checked.delete(node.path); }));
+    own.style.paddingLeft = (depth + 1) * 18 + 'px';
+    $('tree').append(own);
+  }
+  folders.forEach(child => renderNode(child, depth + 1, root));
 }
 
-// ── Reset all ──────────────────────────────────────────────────────────────────
-function resetAll() {
-  rootNodes = [];
-  checkedPaths.clear();
-  logEntries = [];
-
-  rebuildTree();
-  updatePanel();
-
-  document.getElementById('logTableBody').innerHTML = '';
-  document.getElementById('logCount').textContent = t('logEntries', 0);
-  document.getElementById('logTable').style.display = 'none';
-  document.getElementById('logEmpty').style.display = '';
-  document.getElementById('logBody').classList.remove('open');
-  document.getElementById('logChevron').classList.remove('open');
-  document.getElementById('logFileHint').classList.remove('visible');
-  const logMore = document.getElementById('logMore');
-  logMore.style.display = 'none';
-  logMore.textContent = '';
-
-  const startBtn = document.getElementById('startBtn');
-  startBtn.classList.remove('done');
-  startBtn.textContent = t('startBtn');
-  document.getElementById('undoBtn').style.display = 'none';
-
-  resetProgress();
+function checkbox(key, name, count, state, onchange) {
+  const input = el('input', { type: 'checkbox', checked: state === true, indeterminate: state === null });
+  input.dataset.key = key;
+  input.onchange = () => { onchange(input.checked); renderTree(); updatePreview(); };
+  return el('label', {}, input, el('span', { textContent: name }), el('em', { textContent: num(count) }));
 }
 
-// ── Start rename → compute preview, then confirm ───────────────────────────────
-async function startRename() {
-  if (isRunning) return;
-  const nodes = getCheckedNodes();
-  if (nodes.length === 0) return;
+function allNodes() {
+  const nodes = new Map();   // by path: overlapping roots must not count twice
+  (function walk(list) {
+    list.forEach(n => { nodes.set(n.path, n); walk(n.children); });
+  })(roots);
+  return nodes;
+}
 
-  const btn = document.getElementById('startBtn');
-  btn.disabled = true;
-  btn.textContent = t('scanningPreview');
-  document.getElementById('statusTxt').textContent = t('statusProcessing');
+function removeRoot(node) {
+  roots = roots.filter(r => r !== node);
+  const visible = allNodes();
+  checked = new Set([...checked].filter(p => visible.has(p)));
+  if (roots.length) { renderTree(); updatePreview(); } else reset();
+}
 
-  let preview;
+// "Holiday 2024 / Italy" instead of the full path
+function folderLabel(path) {
+  const root = roots.filter(r => path === r.path || path.startsWith(r.path.replace(/[\\/]$/, '') + sep(r.path)))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  if (!root) return path;
+  const rest = path.slice(root.path.length).split(/[\\/]/).filter(Boolean);
+  return [root.name, ...rest].join(' / ');
+}
+const sep = path => (path.includes('\\') ? '\\' : '/');
+
+// ── Choosing folders ──────────────────────────────────────────────────────────
+let choosing = false;
+async function chooseFolder() {
+  if (choosing || screen === 'running') return;
+  choosing = true;
   try {
-    preview = await window.pywebview.api.preview_renaming(
-      nodes.map(n => n.path), mtimeFallback);
+    const path = await api().select_folder();
+    if (!path) return;
+    $('footText').textContent = t('scanning');
+    const node = await api().scan_folder(path);
+    if (!node || !node.images) {
+      if (screen === 'start') {
+        message = () => t('noFolderPhotos');
+        await loadHistory();   // the folder may still hold runs to undo
+      } else {
+        notice = 'noFolderPhotos';
+      }
+      render();
+      return;
+    }
+    if (!roots.some(r => r.path === node.path)) {
+      roots.push(node);
+      open.add(node.path);
+      setChecked(node, true);   // harmless: this is only a preview
+    }
+    message = null;
+    show('review');
+    updatePreview();
   } finally {
-    btn.disabled = false;
-    btn.textContent = t('startBtn');
-    document.getElementById('statusTxt').textContent = t('statusReady');
+    choosing = false;
   }
-
-  showPreviewDialog(preview);
 }
 
-// Fire-and-forget: backend runs the cached plan on a background thread and
-// pushes window._onProgressBatch / window._onRenameDone callbacks.
-function _beginRenaming() {
-  if (isRunning) return;
-  isRunning = true;
-
-  const btn = document.getElementById('startBtn');
-  btn.disabled = true;
-  btn.textContent = t('btnProcessing');
-  btn.classList.remove('done');
-  document.getElementById('undoBtn').style.display = 'none';
-  document.getElementById('statusTxt').textContent = t('statusProcessing');
-  document.getElementById('progressFill').classList.add('active');
-  document.getElementById('logPulse').classList.add('active');
-
-  logEntries = [];
-  document.getElementById('logTableBody').innerHTML = '';
-  document.getElementById('logCount').textContent = t('logEntries', 0);
-  document.getElementById('logTable').style.display = 'none';
-  document.getElementById('logEmpty').style.display = '';
-  document.getElementById('logFileHint').classList.remove('visible');
-  document.getElementById('logBody').classList.add('open');
-  document.getElementById('logChevron').classList.add('open');
-  const lm = document.getElementById('logMore');
-  lm.style.display = 'none';
-  lm.textContent = '';
-
-  window.pywebview.api.start_renaming(currentLang);
+// ── Preview ───────────────────────────────────────────────────────────────────
+function renderPreviewHead() {
+  const counts = plan || { total: 0, unnamedCount: 0, sameCount: 0 };
+  $('tabs').replaceChildren(...[
+    ['all', counts.total], ['uncertain', counts.unnamedCount], ['same', counts.sameCount],
+  ].map(([key, n]) => {
+    const tab = el('button', { textContent: `${t(key)} ${plan ? num(n) : ''}` });
+    tab.setAttribute('aria-pressed', view === key);
+    tab.onclick = () => { view = key; renderPreviewHead(); resetList(); };
+    return tab;
+  }));
+  if (plan) $('warn').hidden = !plan.unnamedCount;
+  $('warnText').textContent = t('warn', photos(counts.unnamedCount));
+  $('dateKeep').checked = dateMode === 'keep';
+  $('dateFile').checked = dateMode === 'file';
+  $('list').setAttribute('aria-label', t('preview'));
 }
 
-// Called by the backend thread when the whole batch is finished.
-window._onRenameDone = function(summary) {
-  isRunning = false;
-  document.getElementById('progressFill').classList.remove('active');
-  document.getElementById('logPulse').classList.remove('active');
+async function updatePreview(noticeKey = '') {
+  const seq = ++previewSeq;
+  plan = null;
+  checking = null;
+  notice = noticeKey;
+  $('list').classList.add('busy');
+  renderFooter();
+  const nodes = [...allNodes().values()].filter(n => n.ownImages && checked.has(n.path));
+  const result = await api().preview_renaming(
+    nodes.map(n => n.path), dateMode === 'file', false, seq);   // false: no subfolders
+  if (seq !== previewSeq || result.stale) return;   // a newer request is on its way
+  plan = result;
+  renderPreviewHead();
+  renderFooter();
+  await resetList();
+}
 
-  const btn = document.getElementById('startBtn');
-  btn.disabled = false;
-  btn.textContent = t('btnDone', summary.renamed);
-  btn.classList.add('done');
-
-  document.getElementById('statusTxt').textContent = t('statusDone');
-  document.getElementById('statusDetail').textContent =
-    t('statusAfterDone', summary.total, summary.unnamedCount);
-  document.getElementById('logFileHint').classList.add('visible');
-
-  const undoBtn = document.getElementById('undoBtn');
-  if (summary.canUndo) {
-    undoBtn.style.display = '';
-    undoBtn.disabled = false;
-    undoBtn.textContent = t('undoBtn');
-  } else {
-    undoBtn.style.display = 'none';
-  }
+window._onPreviewProgress = ([seq, done, total]) => {
+  if (seq !== previewSeq || plan) return;
+  checking = [done, total];
+  renderFooter();
 };
 
-// ── Undo ───────────────────────────────────────────────────────────────────────
-async function doUndo() {
-  const undoBtn = document.getElementById('undoBtn');
-  undoBtn.disabled = true;
-  // Pass folder paths so undo also works from on-disk sidecars when the
-  // in-memory stack is gone (e.g. after an app restart).
-  const result = await window.pywebview.api.undo_renaming(rootNodes.map(n => n.path));
-  document.getElementById('statusTxt').textContent =
-    result.restored > 0 ? t('undoDoneMsg', result.restored) : t('undoNothing');
-  resetAll();
+// Rows are loaded page by page, thumbnails only for rows near the viewport.
+let listToken = 0;
+let loaded = 0;
+let lastFolder = null;
+const sentinel = el('div');
+sentinel.style.height = '1px';
+
+async function resetList() {
+  listToken++;
+  loaded = 0;
+  lastFolder = null;
+  await loadRows(listToken);
 }
 
-// ── Keyboard shortcuts ─────────────────────────────────────────────────────────
-document.addEventListener('keydown', e => {
-  const confirmOpen = document.getElementById('confirmOverlay').classList.contains('open');
-  if (document.getElementById('settingsOverlay').classList.contains('open') || confirmOpen) {
-    if (e.key === 'Escape') {
-      document.getElementById('settingsOverlay').classList.remove('open');
-      document.getElementById('confirmOverlay').classList.remove('open');
-    } else if (e.key === 'Enter' && confirmOpen &&
-               !document.getElementById('previewConfirmBtn').disabled) {
-      e.preventDefault();
-      proceedRename();
-    }
-    return;
-  }
+async function loadRows(token) {
+  if (!plan) return;
+  const planId = plan.planId;
+  const page = await api().get_plan_rows(planId, view, loaded);
+  if (token !== listToken || page.stale) return;
 
-  if (e.key === 'Enter' && !document.getElementById('startBtn').disabled) {
+  const list = $('list');
+  if (loaded === 0) {
+    moreRows.disconnect();
+    nearRows.disconnect();
+    thumbQueue = [];
+    list.replaceChildren();
+    list.classList.remove('busy');
+    list.scrollTop = 0;
+  }
+  sentinel.remove();
+  for (const row of page.rows) {
+    if (row.folder !== lastFolder) {
+      lastFolder = row.folder;
+      list.append(el('h2', { textContent: folderLabel(row.folder), title: row.folder }));
+    }
+    list.append(buildRow(row, planId));
+  }
+  loaded += page.rows.length;
+  if (!loaded) {
+    list.append(el('p', { className: 'empty', textContent: t(plan.total ? 'nothingHere' : 'pickFolder') }));
+  }
+  if (page.more) {
+    list.append(sentinel);
+    moreRows.disconnect();
+    moreRows.observe(sentinel);
+  }
+}
+
+function buildRow(row, planId) {
+  const thumb = el('div', { className: 'thumb' });
+  thumb.dataset.index = row.index;
+  thumb.dataset.plan = planId;
+  nearRows.observe(thumb);
+  const uncertain = row.reasonCode === 'mtime' || row.reasonCode === 'no_exif';
+  return el('div', { className: 'row' }, thumb,
+    el('div', {}, el('b', { textContent: row.newName }),
+      el('small', { textContent: row.same ? t('staysSame') : t('before', row.oldName) })),
+    el('i', { className: uncertain ? 'uncertain' : '', textContent: t(row.reasonCode) }));
+}
+
+const moreRows = new IntersectionObserver(entries => {
+  if (entries.some(e => e.isIntersecting)) {
+    moreRows.disconnect();
+    loadRows(listToken);
+  }
+}, { root: $('list'), rootMargin: '800px' });
+
+let thumbQueue = [];
+let thumbsLoading = false;
+const nearRows = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (e.isIntersecting) {
+      if (!e.target.firstChild) thumbQueue.push(e.target);
+    } else {   // scrolled past before its turn
+      thumbQueue = thumbQueue.filter(n => n !== e.target);
+    }
+  }
+  loadThumbs();
+}, { root: $('list'), rootMargin: '300px' });
+
+async function loadThumbs() {
+  if (thumbsLoading) return;
+  thumbsLoading = true;
+  try {
+    while (thumbQueue.length) {
+      const batch = thumbQueue.splice(0, 8);
+      const planId = Number(batch[0].dataset.plan);
+      const images = await api().get_thumbnails(planId, batch.map(n => Number(n.dataset.index)));
+      for (const node of batch) {
+        const src = images[node.dataset.index];
+        nearRows.unobserve(node);
+        if (src && Number(node.dataset.plan) === planId) node.replaceChildren(el('img', { src, alt: '' }));
+      }
+    }
+  } finally {
+    thumbsLoading = false;
+  }
+}
+
+function setDateMode(mode) {
+  dateMode = mode;
+  api().save_setting('dateMode', mode);
+  updatePreview();
+}
+
+// ── Renaming ──────────────────────────────────────────────────────────────────
+async function startRenaming() {
+  if (screen !== 'review' || !plan || !plan.changeCount) return;
+  const { planId, total } = plan;
+  plan = null;
+  progress = [0, total];
+  stopping = false;
+  summary = null;
+  show('running');
+  let result;
+  try {
+    result = await api().start_renaming(lang, planId);
+  } catch (e) {
+    result = { started: false };
+  }
+  if (!result.started) {   // nothing is running, so no callback will come
+    show('review');
+    updatePreview('outdated');
+  }
+}
+
+window._onProgress = (done, total) => {
+  progress = [done, total];
+  if (screen === 'running') renderProgress();
+};
+
+// Called by the backend thread when the run has ended, for whatever reason.
+window._onRenameDone = async result => {
+  summary = result;
+  notice = '';
+  await loadHistory();
+  show('done');
+};
+
+async function loadHistory() {
+  history = await api().get_history();
+}
+
+async function undo(run, button) {
+  button.disabled = true;
+  const result = await api().undo_run(run.id);
+  await loadHistory();
+  if (!result.busy && !result.blocked) {
+    message = () => [
+      result.restored || !result.failed ? t('undone', run.name, photos(result.restored)) : '',
+      result.failed ? t('undoFailed', photos(result.failed)) : '',
+    ].filter(Boolean).join(' ');
+  }
+  reset();
+}
+
+function reset() {
+  roots = [];
+  checked.clear();
+  open.clear();
+  plan = null;
+  previewSeq++;
+  listToken++;
+  view = 'all';
+  notice = '';
+  $('list').replaceChildren();
+  $('warn').hidden = true;
+  show('start');
+}
+
+async function saveLog() {
+  const result = await api().export_log(lang);
+  if (result.saved) notice = t('logSaved');
+  else if (result.error) notice = t('saveFailed') + ': ' + result.error;
+  renderFooter();
+}
+
+// ── Events ────────────────────────────────────────────────────────────────────
+$('choose').onclick = $('add').onclick = chooseFolder;
+$('go').onclick = startRenaming;
+$('stop').onclick = () => { stopping = true; api().cancel_renaming(); renderFooter(); };
+$('again').onclick = () => { message = null; reset(); };
+$('saveLog').onclick = saveLog;
+$('dateKeep').onchange = () => setDateMode('keep');
+$('dateFile').onchange = () => setDateMode('file');
+$('lang').onchange = () => {
+  lang = $('lang').value;
+  api().save_setting('lang', lang);
+  if (screen === 'done') notice = '';
+  render();
+  if (screen === 'review' && plan) resetList();
+};
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === 'k') {
     e.preventDefault();
-    handleStartBtn();
-  } else if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    if (screen === 'start' || screen === 'review') chooseFolder();
+  } else if (e.key === 'Enter') {
     e.preventDefault();
-    document.getElementById('addBtn').click();
+    startRenaming();
   }
 });
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-document.getElementById('mtimeToggle').checked = mtimeFallback;
+function whenApiReady(callback) {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.get_settings) callback();
+  else setTimeout(() => whenApiReady(callback), 50);
+}
 
-waitForApi(async () => {
-  document.getElementById('addBtn').disabled = false;
-  const heicSupported = await window.pywebview.api.get_heic_status();
-  window._heicSupported = heicSupported;
-  setLanguage(currentLang);
+render();
+whenApiReady(async () => {
+  const settings = await api().get_settings();
+  const system = (navigator.language || 'de').slice(0, 2);
+  lang = [settings.lang, system].find(l => STRINGS[l]) || 'en';
+  if (settings.dateMode === 'file') dateMode = 'file';
+  heic = settings.heic;
+  await loadHistory();
+  render();
 });
-setLanguage(currentLang);
 </script>
 </body>
 </html>

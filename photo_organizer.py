@@ -1,9 +1,13 @@
+import base64
+import errno
+import io
 import os
 import sys
 import json
 import threading
+import uuid
 import webview
-from PIL import Image
+from PIL import Image, ImageOps
 from datetime import datetime
 
 # EXIF tag IDs (see EXIF spec). DateTimeOriginal/Digitized live in the
@@ -25,14 +29,18 @@ _SUPPORTED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.tiff', '.tif', '.webp'}
 if _HEIC_SUPPORTED:
     _SUPPORTED_EXTENSIONS.add('.heic')
 
-# Only this many operations are sent to the UI for the preview table; the
-# full plan stays server-side (self._pending_ops) so it never crosses the
-# JS<->Python bridge twice. Keep in sync with the frontend's render budget.
-_PREVIEW_CAP = 800
+# Rows per get_plan_rows() call. The full plan stays server-side
+# (self._pending_ops); the UI loads further rows while scrolling.
+_PAGE_SIZE = 200
 
-# Machine-readable undo map written into every processed folder so a rename
-# can be reverted even after the app is restarted (the in-memory stack is
-# lost on exit). Not an image extension, so _collect_files ignores it.
+# Edge length of preview thumbnails (shown at 60x44, doubled for HiDPI).
+_THUMB_SIZE = (120, 88)
+
+# Machine-readable undo journal in every processed folder. It is written
+# BEFORE the first file of a run is touched, so even an aborted run can be
+# reverted, and each run is appended, so older runs stay revertible:
+#   {"version": 2, "runs": [{"id", "created", "entries": [{"from", "to"}]}]}
+# Not an image extension, so _collect_files ignores it.
 _UNDO_SIDECAR = '.photo_renamer_undo.json'
 
 # Localized strings for the rename_log.txt file and reason labels.
@@ -88,6 +96,18 @@ def resource_path(relative_path):
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path)
 
 
+def _state_path():
+    """Per-user file for settings and the list of folders with a journal."""
+    if sys.platform == 'win32':
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+    elif sys.platform == 'darwin':
+        base = os.path.expanduser('~/Library/Application Support')
+    else:
+        base = (os.environ.get('XDG_CONFIG_HOME')
+                or os.path.expanduser('~/.config'))
+    return os.path.join(base, 'PhotoRenamer', 'state.json')
+
+
 class Api:
     """
     All public methods are callable from JavaScript via:
@@ -96,22 +116,106 @@ class Api:
 
     def __init__(self):
         self._window = None       # injected after window creation
-        self._undo_stack = []     # [(current_path, original_path), ...]
         self._pending_ops = []    # full plan from the last preview_renaming()
-        self._busy = False        # True while a rename batch is running
+        self._plan_id = 0         # identifies that plan
+        self._preview_seq = 0     # newest preview request; older ones give up
+        self._exif_cache = {}     # path -> ((mtime_ns, size), (datetime, source))
+        self._last_log = []       # [(folder, entries), ...] of the last run
+        self._busy = False        # True while files are being renamed
+        self._cancel = False      # set by cancel_renaming()
+        self._lock = threading.Lock()
+
+    # ── Settings and known folders ─────────────────────────────────────────────
+
+    @staticmethod
+    def _load_state():
+        state = {'settings': {}, 'folders': []}
+        try:
+            with open(_state_path(), encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data.get('settings'), dict):
+                state['settings'] = data['settings']
+            if isinstance(data.get('folders'), list):
+                state['folders'] = [p for p in data['folders']
+                                    if isinstance(p, str)]
+        except (OSError, ValueError, AttributeError):
+            pass
+        return state
+
+    @staticmethod
+    def _save_state(state):
+        path = _state_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + '.tmp', 'w', encoding='utf-8') as f:
+                json.dump(state, f, ensure_ascii=False, indent=2)
+            os.replace(path + '.tmp', path)
+        except OSError:
+            pass   # only convenience data; the undo journals are elsewhere
+
+    def get_settings(self):
+        """UI settings. (localStorage is wiped by pywebview's private mode.)"""
+        with self._lock:
+            settings = self._load_state()['settings']
+        return dict(settings, heic=_HEIC_SUPPORTED)
+
+    def save_setting(self, key, value):
+        if key not in ('lang', 'dateMode'):
+            return False
+        with self._lock:
+            state = self._load_state()
+            state['settings'][key] = value
+            self._save_state(state)
+        return True
+
+    def _remember_folders(self, folders):
+        """Remember folders that contain an undo journal (newest first)."""
+        if not folders:
+            return
+        with self._lock:
+            state = self._load_state()
+            state['folders'] = list(dict.fromkeys(
+                list(folders) + state['folders']))[:5000]
+            self._save_state(state)
 
     # ── Folder picker ──────────────────────────────────────────────────────────
 
     def select_folder(self):
         """Open native OS folder dialog. Returns chosen path or None."""
-        result = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        result = self._window.create_file_dialog(
+            self._dialog_type('FOLDER', 'FOLDER_DIALOG'))
         if result and len(result) > 0:
             return result[0]
         return None
 
-    def get_heic_status(self):
-        """Return whether HEIC support is enabled."""
-        return _HEIC_SUPPORTED
+    @staticmethod
+    def _dialog_type(name, legacy_name):
+        """pywebview 6 moved the dialog constants into webview.FileDialog."""
+        dialogs = getattr(webview, 'FileDialog', None)
+        if dialogs is not None:
+            return getattr(dialogs, name)
+        return getattr(webview, legacy_name)
+
+    def export_log(self, lang='de'):
+        """
+        Save the last run's log via a native "save as" dialog. (Browser-style
+        downloads are blocked by pywebview.) Returns {'saved', 'error'}.
+        """
+        try:
+            result = self._window.create_file_dialog(
+                self._dialog_type('SAVE', 'SAVE_DIALOG'),
+                save_filename='rename_log.txt')
+            if not result:
+                return {'saved': False, 'error': ''}
+            # Depending on version/platform this is a string or a sequence.
+            path = result if isinstance(result, str) else result[0]
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('\n\n'.join(
+                    self._log_text(folder, entries, lang)
+                    for folder, entries in self._last_log))
+            return {'saved': True, 'error': ''}
+        except Exception as e:
+            return {'saved': False, 'error': str(e)}
 
     # ── Folder scanner ─────────────────────────────────────────────────────────
 
@@ -119,9 +223,12 @@ class Api:
         """
         Recursively scan folder_path.
         Returns a nested dict tree:
-          { name, path, images, children: [...] }
-        images = recursive count including children
+          { name, path, images, ownImages, children: [...] }
+        images = recursive count including children, ownImages = only the
+        files directly inside the folder
         """
+        journals = []
+
         def build_node(path):
             name = os.path.basename(path) or path
             children = []
@@ -134,19 +241,24 @@ class Api:
                 for entry in entries:
                     if entry.is_dir(follow_symlinks=False):
                         children.append(build_node(entry.path))
+                    elif entry.name == _UNDO_SIDECAR:
+                        journals.append(path)
                     elif entry.is_file():
                         ext = os.path.splitext(entry.name)[1].lower()
                         if ext in _SUPPORTED_EXTENSIONS:
                             image_count += 1
-            except PermissionError:
+            except OSError:
                 pass
             # Add children's image counts recursively
             total_images = image_count + sum(c['images'] for c in children)
-            return {'name': name, 'path': path, 'images': total_images, 'children': children}
+            return {'name': name, 'path': path, 'images': total_images,
+                    'ownImages': image_count, 'children': children}
 
         if not os.path.isdir(folder_path):
             return None
-        return build_node(folder_path)
+        tree = build_node(folder_path)
+        self._remember_folders(journals)
+        return tree
 
     # ── EXIF helper ────────────────────────────────────────────────────────────
 
@@ -175,9 +287,32 @@ class Api:
           3. EXIF DateTime           -> 'datetime'
           4. Filesystem mtime        -> 'mtime'   (only if allow_mtime)
         With allow_mtime=False, files without EXIF return (None, None) and
-        become unnamed_ instead of getting a possibly-wrong filesystem date
+        keep their name instead of getting a possibly-wrong filesystem date
         (mtime is often the download/copy time, not the capture time).
         """
+        dt, src = self._get_exif_date(path)
+        if dt or not allow_mtime:
+            return dt, src
+        try:
+            return datetime.fromtimestamp(os.path.getmtime(path)), 'mtime'
+        except Exception:
+            return None, None
+
+    def _get_exif_date(self, path):
+        """EXIF part of _get_date_taken, cached until the file changes."""
+        try:
+            st = os.stat(path)
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None, None
+        cached = self._exif_cache.get(path)
+        if cached and cached[0] == stamp:
+            return cached[1]
+        result = self._read_exif_date(path)
+        self._exif_cache[path] = (stamp, result)
+        return result
+
+    def _read_exif_date(self, path):
         try:
             with Image.open(path) as img:
                 exif = img.getexif()
@@ -195,54 +330,99 @@ class Api:
                     return dt, 'datetime'
         except Exception:
             pass
-        if not allow_mtime:
-            return None, None
-        try:
-            return datetime.fromtimestamp(os.path.getmtime(path)), 'mtime'
-        except Exception:
-            return None, None
+        return None, None
 
     # ── Rename ─────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _collect_files(folder_paths):
-        """Walk all folders and return [(folder, filename), ...] sorted."""
+    def _collect_files(folder_paths, recursive=True):
+        """
+        Return [(folder, filename), ...] sorted. Every folder is visited at
+        most once, even if the given paths overlap or repeat.
+        """
         all_files = []
+        seen = set()
         for folder in folder_paths:
             if not os.path.isdir(folder):
                 continue
             for root, dirs, files in os.walk(folder):
                 dirs.sort()
+                if not recursive:
+                    dirs[:] = []
+                key = os.path.normcase(os.path.realpath(root))
+                if key in seen:
+                    continue
+                seen.add(key)
                 for filename in sorted(files):
                     ext = os.path.splitext(filename)[1].lower()
                     if ext in _SUPPORTED_EXTENSIONS:
                         all_files.append((root, filename))
         return all_files
 
-    def preview_renaming(self, folder_paths, allow_mtime=True):
+    @staticmethod
+    def _is_taken(target, source):
         """
-        Compute the full rename plan WITHOUT touching any files.
-        The UI shows this as a confirmable preview. Returns:
-          { operations: [{oldPath,newPath,oldName,newName,
-                           reasonCode,dateStr,hasExif,folder}],
-            total, unnamedCount, folderCount }
-        allow_mtime mirrors the UI's "use file date as fallback" setting.
+        True if target exists and is not source itself. On case-insensitive
+        file systems "A.JPG" and "A.jpg" are the same file, not a conflict.
         """
+        if not os.path.lexists(target):
+            return False
+        if target == source:
+            return False
+        if target.lower() == source.lower():
+            try:
+                return not os.path.samefile(target, source)
+            except OSError:
+                return True
+        return True
+
+    @classmethod
+    def _safe_rename(cls, source, target):
+        """os.rename that never replaces an existing file (POSIX would)."""
+        if cls._is_taken(target, source):
+            raise FileExistsError(f'{os.path.basename(target)} already exists')
+        os.rename(source, target)
+
+    def preview_renaming(self, folder_paths, allow_mtime=True, recursive=True,
+                         seq=None):
+        """
+        Compute the full rename plan WITHOUT touching any files. Returns
+          { planId, total, changeCount, sameCount, unnamedCount, folderCount }
+        or {'stale': True} if a newer request (higher seq) came in meanwhile.
+        The rows themselves are fetched with get_plan_rows().
+
+        allow_mtime: use the file date for photos without a capture date.
+        Without it they keep their name (reason 'no_exif').
+        The UI lists every selected folder explicitly and passes
+        recursive=False, so deselected subfolders are left alone.
+        """
+        with self._lock:
+            if seq is None:
+                seq = self._preview_seq + 1
+            if seq < self._preview_seq:
+                return {'stale': True}
+            self._preview_seq = seq
         operations = []
-        unnamed_count = 1
+        no_date_count = 0
         # Track names already planned per folder so two photos with the
-        # same timestamp don't collide (os.path.exists alone can't see
+        # same timestamp don't collide (the file system alone can't show
         # files that haven't been renamed yet during preview).
         planned = {}
 
-        for folder, filename in self._collect_files(folder_paths):
+        files = self._collect_files(folder_paths, recursive)
+        for idx, (folder, filename) in enumerate(files):
+            if self._preview_seq != seq:
+                return {'stale': True}
+            if idx and idx % 100 == 0:
+                self._safe_eval('window._onPreviewProgress'
+                                f'({json.dumps([seq, idx, len(files)])})')
             old_path = os.path.join(folder, filename)
             dt, src = self._get_date_taken(old_path, allow_mtime=allow_mtime)
             ext = os.path.splitext(filename)[1].lower()
 
             if dt is None:
-                base = f'unnamed_{unnamed_count}'
-                unnamed_count += 1
+                candidate = filename
+                no_date_count += 1
                 reason_code, date_str, has_exif = 'no_exif', '', False
             else:
                 base = dt.strftime('%Y_%m_%d_%H%M%S')
@@ -250,15 +430,15 @@ class Api:
                 date_str = dt.strftime('%Y-%m-%d %H:%M:%S')
                 has_exif = src in ('original', 'digitized', 'datetime')
 
-            used = planned.setdefault(folder, set())
-            candidate = f'{base}{ext}'
-            counter = 1
-            while ((os.path.exists(os.path.join(folder, candidate))
-                    and os.path.join(folder, candidate) != old_path)
-                   or candidate in used):
-                candidate = f'{base}_{counter}{ext}'
-                counter += 1
-            used.add(candidate)
+                used = planned.setdefault(folder, set())
+                candidate = f'{base}{ext}'
+                counter = 1
+                while (candidate in used
+                       or self._is_taken(os.path.join(folder, candidate),
+                                         old_path)):
+                    candidate = f'{base}_{counter}{ext}'
+                    counter += 1
+                used.add(candidate)
 
             operations.append({
                 'oldPath': old_path,
@@ -271,35 +451,103 @@ class Api:
                 'folder': folder,
             })
 
-        # Keep the full plan server-side; only ship a capped slice to the UI.
-        self._pending_ops = operations
-        folders = {op['folder'] for op in operations}
+        changes = sum(1 for op in operations if op['oldName'] != op['newName'])
+        with self._lock:
+            if self._preview_seq != seq or self._busy:
+                return {'stale': True}
+            self._pending_ops = operations
+            self._plan_id += 1
+            plan_id = self._plan_id
         return {
-            'operations': operations[:_PREVIEW_CAP],
+            'planId': plan_id,
             'total': len(operations),
-            'unnamedCount': unnamed_count - 1,
-            'folderCount': len(folders),
+            'changeCount': changes,
+            'sameCount': len(operations) - changes,
+            'unnamedCount': sum(1 for op in operations if not op['hasExif']),
+            'folderCount': len({op['folder'] for op in operations}),
         }
 
-    def start_renaming(self, lang='de'):
+    def get_plan_rows(self, plan_id, view='all', offset=0, limit=_PAGE_SIZE):
         """
-        Execute the plan cached by the last preview_renaming() on a
-        background thread so the GUI stays responsive. Progress is pushed
-        in batches via window._onProgressBatch(...); window._onRenameDone(...)
-        fires at the end. Returns immediately.
+        One page of the current plan. view: 'all', 'uncertain' (no capture
+        date) or 'same' (name stays). Returns {'rows': [...], 'more': bool}.
         """
-        if self._busy:
-            return {'started': False, 'busy': True}
-        operations = self._pending_ops
-        self._pending_ops = []
-        if not operations:
-            return {'started': False, 'busy': False, 'count': 0}
-        self._busy = True
+        with self._lock:
+            if plan_id != self._plan_id:
+                return {'stale': True}
+            operations = self._pending_ops
+        rows = []
+        skipped = 0
+        for idx, op in enumerate(operations):
+            same = op['oldName'] == op['newName']
+            if (view == 'uncertain' and op['hasExif']
+                    or view == 'same' and not same):
+                continue
+            if skipped < offset:
+                skipped += 1
+                continue
+            if len(rows) == limit:
+                return {'rows': rows, 'more': True}
+            rows.append({
+                'index': idx, 'folder': op['folder'],
+                'oldName': op['oldName'], 'newName': op['newName'],
+                'same': same, 'reasonCode': op['reasonCode'],
+            })
+        return {'rows': rows, 'more': False}
+
+    def get_thumbnails(self, plan_id, indexes):
+        """Return {index: data URI or ''} for rows of the current plan."""
+        with self._lock:
+            if plan_id != self._plan_id:
+                return {}
+            operations = self._pending_ops
+        return {str(i): self._thumbnail(operations[i]['oldPath'])
+                for i in indexes[:50] if 0 <= i < len(operations)}
+
+    @staticmethod
+    def _thumbnail(path):
+        try:
+            with Image.open(path) as img:
+                # Lets the JPEG decoder skip detail we don't need. Factor 2
+                # leaves room for rotation and cropping.
+                img.draft('RGB', (_THUMB_SIZE[0] * 2, _THUMB_SIZE[0] * 2))
+                img = ImageOps.exif_transpose(img).convert('RGB')
+                img = ImageOps.fit(img, _THUMB_SIZE)
+                out = io.BytesIO()
+                img.save(out, 'JPEG', quality=75)
+            return ('data:image/jpeg;base64,'
+                    + base64.b64encode(out.getvalue()).decode('ascii'))
+        except Exception:
+            return ''
+
+    def start_renaming(self, lang='de', plan_id=None):
+        """
+        Execute the plan of the last preview_renaming() on a background
+        thread so the GUI stays responsive. plan_id must be the plan the user
+        has seen. Progress is pushed via window._onProgress(done, total);
+        window._onRenameDone(...) fires at the end. Returns immediately.
+        """
+        with self._lock:
+            if self._busy:
+                return {'started': False, 'busy': True}
+            if plan_id is not None and plan_id != self._plan_id:
+                return {'started': False, 'busy': False, 'stale': True}
+            operations = self._pending_ops
+            self._pending_ops = []
+            self._plan_id += 1
+            if not operations:
+                return {'started': False, 'busy': False, 'count': 0}
+            self._busy = True
+            self._cancel = False
         thread = threading.Thread(
             target=self._run_rename, args=(operations, lang), daemon=True
         )
         thread.start()
         return {'started': True, 'count': len(operations)}
+
+    def cancel_renaming(self):
+        """Stop after the current file. Finished files stay renamed."""
+        self._cancel = True
 
     def _safe_eval(self, js):
         """evaluate_js that tolerates the window going away (shutdown)."""
@@ -309,169 +557,291 @@ class Api:
             pass
 
     def _run_rename(self, operations, lang):
+        summary = {
+            'renamed': 0, 'errors': 0, 'total': len(operations),
+            'errorItems': [], 'cancelled': False,
+            'logFailed': False, 'fatal': '',
+        }
         try:
-            self._do_run_rename(operations, lang)
+            self._do_run_rename(operations, lang, summary)
+        except Exception as e:
+            summary['fatal'] = str(e) or type(e).__name__
         finally:
+            # Whatever happened, the UI must learn that the run is over.
             self._busy = False
+            self._safe_eval(f'window._onRenameDone({json.dumps(summary)})')
 
-    def _do_run_rename(self, operations, lang):
-        renamed_count = 0
-        undo_stack = []
+    def _do_run_rename(self, operations, lang, summary=None):
+        """Execute the plan and fill in / return the summary for the UI."""
+        if summary is None:
+            summary = {}
+        summary.update({'renamed': 0, 'errors': 0, 'errorItems': [],
+                        'cancelled': False, 'logFailed': False})
         folder_log_map = {}
-        folder_undo_map = {}   # folder -> [(new_name, old_name), ...]
         total = len(operations)
 
-        # One IPC round-trip per batch instead of per file. Small runs flush
-        # every file (smooth bar); large runs flush every 25 (fast).
-        flush_every = 1 if total <= 50 else 25
-        buffer = []
-
-        def flush(done):
-            if not buffer:
-                return
-            payload = {'done': done, 'total': total, 'entries': buffer[:]}
-            self._safe_eval(f'window._onProgressBatch({json.dumps(payload)})')
-            del buffer[:]
+        # Journal first, rename second. Folders whose journal can't be
+        # written are not touched at all: no rename without undo.
+        planned = {}
+        for op in operations:
+            if op['oldName'] != op['newName']:
+                planned.setdefault(op['folder'], []).append(
+                    {'from': op['newName'], 'to': op['oldName']}
+                )
+        now = datetime.now()
+        run = {
+            'id': f"{now.strftime('%Y%m%d%H%M%S%f')}-{uuid.uuid4().hex[:8]}",
+            'created': now.strftime('%Y-%m-%d %H:%M:%S'),
+        }
+        journal_errors = {}
+        for folder, entries in planned.items():
+            try:
+                self._write_runs(
+                    folder,
+                    self._read_runs(folder) + [dict(run, entries=entries)])
+            except OSError as e:
+                journal_errors[folder] = f'{_UNDO_SIDECAR}: {e}'
+        self._remember_folders([f for f in planned if f not in journal_errors])
+        failed = {}   # folder -> {new names that were not produced}
 
         for idx, op in enumerate(operations):
-            old_path = op['oldPath']
-            new_path = op['newPath']
+            if self._cancel:
+                summary['cancelled'] = True
+                for rest in operations[idx:]:
+                    if rest['oldName'] != rest['newName']:
+                        failed.setdefault(rest['folder'], set()).add(
+                            rest['newName'])
+                break
             reason_code = op['reasonCode']
             date_str = op.get('dateStr', '')
 
             actually_renamed = False
-            if old_path != new_path:
+            if op['oldName'] != op['newName']:
                 try:
-                    os.rename(old_path, new_path)
-                    renamed_count += 1
+                    if op['folder'] in journal_errors:
+                        raise PermissionError(journal_errors[op['folder']])
+                    self._safe_rename(op['oldPath'], op['newPath'])
+                    summary['renamed'] += 1
                     actually_renamed = True
-                    undo_stack.append((new_path, old_path))
-                    folder_undo_map.setdefault(op['folder'], []).append(
-                        (op['newName'], op['oldName'])
-                    )
                 except OSError as e:
                     reason_code, date_str = 'error', str(e)
+                    summary['errors'] += 1
+                    if len(summary['errorItems']) < _PAGE_SIZE:
+                        summary['errorItems'].append({
+                            'folder': op['folder'], 'oldName': op['oldName'],
+                            'newName': op['newName'],
+                            'code': self._error_code(e), 'detail': str(e),
+                        })
+                    failed.setdefault(op['folder'], set()).add(op['newName'])
 
             folder_log_map.setdefault(op['folder'], []).append(
-                (op['oldName'], op['newName'], reason_code, date_str)
+                (op['oldName'], op['newName'], reason_code, date_str,
+                 actually_renamed)
             )
+            # Large runs report every 25th file to keep the bridge quiet.
+            if total <= 50 or (idx + 1) % 25 == 0:
+                self._safe_eval(f'window._onProgress({idx + 1}, {total})')
 
-            buffer.append({
-                'oldName': op['oldName'],
-                'newName': op['newName'],
-                'reasonCode': reason_code,
-                'dateStr': date_str,
-                'hasExif': op['hasExif'],
-                'renamed': actually_renamed,
-            })
-            if len(buffer) >= flush_every:
-                flush(idx + 1)
+        # Drop journal entries of files that were never renamed.
+        for folder, names in failed.items():
+            if folder in journal_errors:
+                continue
+            try:
+                runs = self._read_runs(folder)
+                for r in runs:
+                    if r['id'] == run['id']:
+                        r['entries'] = [e for e in r['entries']
+                                        if e['from'] not in names]
+                self._write_runs(folder, runs)
+            except OSError:
+                pass   # harmless: undo skips entries that were not executed
 
-        flush(total)
-
+        self._last_log = list(folder_log_map.items())
         for folder, entries in folder_log_map.items():
-            self._write_log_file(folder, entries, lang)
-        for folder, pairs in folder_undo_map.items():
-            self._write_undo_sidecar(folder, pairs)
-
-        self._undo_stack = undo_stack
-        summary = {
-            'renamed': renamed_count,
-            'total': total,
-            'unnamedCount': sum(
-                1 for op in operations if op['reasonCode'] == 'no_exif'
-            ),
-            'canUndo': len(undo_stack) > 0,
-        }
-        self._safe_eval(f'window._onRenameDone({json.dumps(summary)})')
+            if folder not in planned:
+                continue   # nothing to change there: leave no trace
+            try:
+                self._write_log_file(folder, entries, lang)
+            except OSError:
+                summary['logFailed'] = True
+        return summary
 
     @staticmethod
-    def _write_undo_sidecar(folder, pairs):
+    def _error_code(error):
+        """Classify an OSError so the UI can explain it in plain words."""
+        if isinstance(error, FileExistsError):
+            return 'exists'
+        if isinstance(error, FileNotFoundError):
+            return 'missing'
+        if isinstance(error, PermissionError):
+            return 'denied'
+        if error.errno == errno.ENAMETOOLONG:
+            return 'toolong'
+        return 'other'
+
+    # ── Undo journal ───────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _read_runs(folder):
+        """
+        Return the journal's runs, oldest first. Understands the old
+        single-run format, too. An unreadable journal is set aside, not
+        overwritten; raises OSError if the file can't be accessed.
+        """
         path = os.path.join(folder, _UNDO_SIDECAR)
-        data = {
-            'created': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'entries': [{'from': new, 'to': old} for new, old in pairs],
-        }
         try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except OSError:
-            pass
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            if 'runs' in data:
+                raw = data['runs']
+            else:   # version 1: sorts before every version 2 run
+                raw = [{'id': '0', 'created': data.get('created', ''),
+                        'entries': data['entries']}]
+            runs = []
+            for r in raw:
+                entries = [{'from': e['from'], 'to': e['to']}
+                           for e in r['entries']]
+                for e in entries:
+                    for name in e.values():
+                        # Entries are plain names inside this very folder.
+                        if name != os.path.basename(name) or not name:
+                            raise ValueError('invalid name in journal')
+                runs.append({'id': str(r['id']),
+                             'created': str(r.get('created', '')),
+                             'entries': entries})
+            return runs
+        except FileNotFoundError:
+            return []
+        except (ValueError, KeyError, TypeError, AttributeError):
+            os.replace(path, path + '.corrupt')
+            return []
 
-    def check_undo(self, folder_paths):
-        """
-        Report whether any undo sidecar exists under the given folders
-        (called when folders are added so the Undo button can reappear
-        after a restart). Returns {'available': bool, 'count': n}.
-        """
-        count = 0
-        for folder in folder_paths or []:
+    @staticmethod
+    def _write_runs(folder, runs):
+        """Atomically replace the journal; remove it once nothing is left."""
+        path = os.path.join(folder, _UNDO_SIDECAR)
+        runs = [r for r in runs if r['entries']]
+        if not runs:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'version': 2, 'runs': runs}, f,
+                      ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+
+    def _known_journals(self):
+        """{folder: runs} for all remembered folders; forgets empty ones."""
+        with self._lock:
+            folders = self._load_state()['folders']
+        found, gone = {}, set()
+        for folder in folders:
             if not os.path.isdir(folder):
-                continue
-            for root, dirs, files in os.walk(folder):
-                dirs.sort()
-                if _UNDO_SIDECAR in files:
-                    try:
-                        with open(os.path.join(root, _UNDO_SIDECAR),
-                                  encoding='utf-8') as f:
-                            count += len(json.load(f).get('entries', []))
-                    except (OSError, ValueError):
-                        pass
-        return {'available': count > 0, 'count': count}
-
-    def undo_renaming(self, folder_paths=None):
-        """
-        Reverse the most recent rename. Uses the in-memory stack when
-        available (same session); otherwise falls back to the on-disk
-        sidecars under folder_paths (survives an app restart).
-        Returns {'restored': n}.
-        """
-        restored = 0
-        touched_folders = set()
-
-        if self._undo_stack:
-            for current_path, original_path in reversed(self._undo_stack):
-                try:
-                    if (os.path.exists(current_path)
-                            and not os.path.exists(original_path)):
-                        os.rename(current_path, original_path)
-                        restored += 1
-                        touched_folders.add(os.path.dirname(current_path))
-                except OSError:
-                    pass
-            self._undo_stack = []
-        else:
-            for folder in folder_paths or []:
-                if not os.path.isdir(folder):
-                    continue
-                for root, dirs, files in os.walk(folder):
-                    dirs.sort()
-                    if _UNDO_SIDECAR not in files:
-                        continue
-                    sidecar = os.path.join(root, _UNDO_SIDECAR)
-                    try:
-                        with open(sidecar, encoding='utf-8') as f:
-                            entries = json.load(f).get('entries', [])
-                    except (OSError, ValueError):
-                        continue
-                    for e in reversed(entries):
-                        cur = os.path.join(root, e['from'])
-                        orig = os.path.join(root, e['to'])
-                        try:
-                            if (os.path.exists(cur)
-                                    and not os.path.exists(orig)):
-                                os.rename(cur, orig)
-                                restored += 1
-                        except OSError:
-                            pass
-                    touched_folders.add(root)
-
-        for folder in touched_folders:
+                continue   # e.g. an unplugged drive: may come back
             try:
-                os.remove(os.path.join(folder, _UNDO_SIDECAR))
+                runs = self._read_runs(folder)
             except OSError:
-                pass
-        return {'restored': restored}
+                continue
+            if runs:
+                found[folder] = runs
+            else:
+                gone.add(folder)
+        if gone:
+            with self._lock:
+                state = self._load_state()
+                state['folders'] = [f for f in state['folders']
+                                    if f not in gone]
+                self._save_state(state)
+        return found
+
+    def get_history(self, limit=10):
+        """
+        The most recent runs that can be undone, newest first:
+          [{id, created, name, path, count, blocked}]
+        blocked: a newer run renamed some of the same files again, so that
+        one has to be undone first.
+        """
+        history = {}
+        for folder, runs in self._known_journals().items():
+            renamed_later = set()
+            for run in reversed(runs):
+                names = {e['from'] for e in run['entries']}
+                count = sum(1 for n in names
+                            if os.path.lexists(os.path.join(folder, n)))
+                item = history.setdefault(run['id'], {
+                    'id': run['id'], 'created': run['created'],
+                    'folders': [], 'count': 0, 'blocked': False})
+                item['folders'].append(folder)
+                item['count'] += count
+                if names & renamed_later:
+                    item['blocked'] = True
+                renamed_later |= {e['to'] for e in run['entries']}
+        result = []
+        for item in sorted(history.values(), key=lambda h: h['id'],
+                           reverse=True):
+            folders = item.pop('folders')
+            if not item['count'] and not item['blocked']:
+                continue   # aborted before the first file
+            try:
+                path = os.path.commonpath(folders)
+            except ValueError:   # different drives
+                path = folders[0]
+            item['path'] = path
+            item['name'] = os.path.basename(path) or path
+            result.append(item)
+        return result[:limit]
+
+    def undo_run(self, run_id):
+        """
+        Reverse one run from get_history(). Entries leave the journal only
+        when the file is back (or no longer exists under either name).
+        Returns {'restored': n, 'failed': n} or {'busy'|'blocked': True}.
+        """
+        with self._lock:
+            if self._busy:
+                return {'restored': 0, 'failed': 0, 'busy': True}
+            self._busy = True
+        try:
+            if any(h['id'] == run_id and h['blocked']
+                   for h in self.get_history(limit=None)):
+                return {'restored': 0, 'failed': 0, 'blocked': True}
+            restored = failed = 0
+            for folder, runs in self._known_journals().items():
+                for run in runs:
+                    if run['id'] == run_id:
+                        done, kept = self._undo_entries(folder, run)
+                        restored += done
+                        failed += kept
+                        try:
+                            self._write_runs(folder, runs)
+                        except OSError:
+                            pass   # stale entries are skipped next time
+            return {'restored': restored, 'failed': failed}
+        finally:
+            self._busy = False
+
+    def _undo_entries(self, folder, run):
+        restored = failed = 0
+        remaining = []
+        for e in reversed(run['entries']):
+            cur = os.path.join(folder, e['from'])
+            orig = os.path.join(folder, e['to'])
+            if not os.path.lexists(cur):
+                # Never renamed (aborted run), already back, or gone.
+                if not os.path.lexists(orig):
+                    failed += 1
+                continue
+            try:
+                self._safe_rename(cur, orig)
+                restored += 1
+            except OSError:
+                failed += 1
+                remaining.append(e)
+        run['entries'] = remaining[::-1]
+        return restored, failed
 
     @staticmethod
     def _reason_text(loc, reason_code, date_str):
@@ -483,9 +853,13 @@ class Api:
         return f'{date_str} · {label}' if date_str else label
 
     def _write_log_file(self, folder, entries, lang='de'):
+        log_path = os.path.join(folder, 'rename_log.txt')
+        with open(log_path, 'w', encoding='utf-8') as f:
+            f.write(self._log_text(folder, entries, lang))
+
+    def _log_text(self, folder, entries, lang='de'):
         loc = _LOG_I18N.get(lang, _LOG_I18N['de'])
         timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        log_path = os.path.join(folder, 'rename_log.txt')
         lines = [
             '=' * 70,
             f"  {loc['title']}",
@@ -496,33 +870,45 @@ class Api:
             f"{loc['col_old']:<40} {loc['col_new']:<40} {loc['col_reason']}",
             '-' * 100,
         ]
-        for old_name, new_name, reason_code, date_str in entries:
+        for old_name, new_name, reason_code, date_str, _ in entries:
             reason = self._reason_text(loc, reason_code, date_str)
             lines.append(f'{old_name:<40} {new_name:<40} {reason}')
-        renamed = sum(1 for old, new, _, _ in entries if old != new)
+        renamed = sum(1 for *_, was_renamed in entries if was_renamed)
         lines += [
             '',
             '-' * 100,
             f"{loc['total']}: {renamed} {loc['files']}",
             '=' * 70,
         ]
-        with open(log_path, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(lines))
+        return '\n'.join(lines)
 
 
 # ── Entry point ────────────────────────────────────────────────────────────────
+
+def _system_prefers_light():
+    """Only used for the window color before ui.html is painted."""
+    try:
+        import winreg
+        with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize',
+        ) as key:
+            return bool(winreg.QueryValueEx(key, 'AppsUseLightTheme')[0])
+    except (ImportError, OSError):
+        return False
+
 
 if __name__ == '__main__':
     api = Api()
 
     window = webview.create_window(
-        title='Vibe Photo Renamer 📸',
+        title='Photo Renamer',
         url=resource_path('ui.html'),
         js_api=api,
-        width=820,
-        height=820,
+        width=1000,
+        height=760,
         min_size=(700, 600),
-        background_color='#0d0d0f',
+        background_color='#ffffff' if _system_prefers_light() else '#151517',
     )
 
     api._window = window
