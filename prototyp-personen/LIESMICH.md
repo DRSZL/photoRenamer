@@ -3,6 +3,10 @@
 Gruppiert die Gesichter eines Fotoordners und kopiert die Fotos jeder benannten
 Person in einen eigenen Ordner. Originale werden nur gelesen, nichts geht ins Netz.
 
+Namen gelten nur bis zum Schliessen. Mit "Personen merken" (aus, bis man es einschaltet) liegen
+Namen und Gesichtsmerkmale in `%APPDATA%\PhotoRenamer\personen.json`, auf dem Mac unter
+`~/Library/Application Support/PhotoRenamer/`. Ausschalten loescht die Datei.
+
 Bauen (Windows, PowerShell, in diesem Ordner):
 
     python -m venv .venv

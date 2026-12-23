@@ -16,6 +16,13 @@ def vec(*values):
     return v / np.linalg.norm(v)
 
 
+@pytest.fixture(autouse=True)
+def store(tmp_path, monkeypatch):
+    path = str(tmp_path / 'profil' / 'personen.json')
+    monkeypatch.setattr(pp, 'store_path', lambda: path)
+    return path
+
+
 @pytest.fixture
 def api(tmp_path):
     """a, b: Person 0 und 1; c: beide; d: niemand."""
@@ -125,3 +132,55 @@ def test_target_inside_source_is_refused(api):
     ('Anna', 'Anna'), ('A/B: C?', 'A_B_ C_'), ('con', 'con_'), ('Max. ', 'Max'), ('..', '_')])
 def test_folder_name(name, expected):
     assert pp.folder_name(name) == expected
+
+
+def test_shared_folder_takes_photos_with_several_people(api):
+    api.assign([api._groups[0]['id']], 'Anna')
+    api.assign([api._groups[1]['id']], 'Ben')
+    names = {n: [os.path.basename(p) for p in photos] for n, photos in api._plan(False, True).items()}
+    assert names == {'Anna': ['a.jpg'], 'Ben': ['b.jpg'], 'Mehrere Personen': ['c.jpg']}
+    preview = api.preview_copy(False)
+    assert (preview['photos'], preview['copies'], preview['several']) == (3, 4, 1)
+    assert sorted(preview['examples'][0]['names']) == ['Anna', 'Ben']
+
+
+def long_vec(*values):
+    v = np.zeros(128, np.float32)
+    v[:len(values)] = values
+    return v / np.linalg.norm(v)
+
+
+def test_people_are_only_stored_when_asked(api, store):
+    for i, v in enumerate((long_vec(1), long_vec(1, .1), long_vec(0, 1), long_vec(.1, 1))):
+        api._faces[i]['feature'] = v
+    api.assign([api._groups[0]['id']], 'Anna')
+    assert not os.path.exists(store)
+    assert api.set_remember(True) == {'on': True, 'people': 1}
+    api.rename(api._groups[0]['id'], 'Anne')
+
+    again = pp.Api()                    # naechster Start
+    assert again.get_remember() == {'on': True, 'people': 1}
+    again._reset(api._source)
+    again._photos, again._faces = api._photos, api._faces
+    again._groups = [again._new_group([0, 1]), again._new_group([2, 3])]
+    assert again._recognize() == 1
+    assert [g['name'] for g in again._groups] == ['Anne', '']
+    assert again.set_remember(False) == {'on': False, 'people': 0}
+    assert not os.path.exists(store)
+
+
+def test_renaming_a_remembered_person_leaves_no_old_name(api):
+    api._known = {'Anna': (vec(1), 3)}
+    api._groups[0]['name'] = 'Anna'
+    api.rename(api._groups[0]['id'], 'Anne')
+    assert list(api._known) == ['Anne']
+    api.undo()
+    assert list(api._known) == ['Anna']
+
+
+def test_closing_asks_only_when_something_would_be_lost(api, tmp_path):
+    assert api.on_closing()
+    api.assign([api._groups[0]['id']], 'Anna')
+    assert not api.on_closing()
+    api._copy(api._plan(False), str(tmp_path))
+    assert api.on_closing()

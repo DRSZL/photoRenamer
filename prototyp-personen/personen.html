@@ -46,7 +46,7 @@
   :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
   input[type=text] { height: 40px; padding: 0 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; user-select: text; }
   input[type=text]::placeholder { color: var(--muted); opacity: 1; }
-  input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+  input[type=checkbox], input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
 
   header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; min-height: 60px; }
   body > header { border-bottom: 1px solid var(--line); }
@@ -99,6 +99,23 @@
   .namebar input { flex: 1; max-width: 330px; min-width: 180px; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); }
   .chips button { min-height: 34px; padding: 0 13px; color: var(--text); font-weight: 400; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .big .face { cursor: zoom-in; }
+  kbd { font: inherit; font-size: 12px; color: var(--muted); margin-left: 7px; }
+  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+  .remember { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-top: 22px; cursor: pointer; }
+  .remember small { grid-column: 2; font-size: 13px; color: var(--muted); }
+  #side .remember { margin: 18px 8px 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .shared { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 10px; margin: 18px 0; }
+  .shared h3 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .shots { display: flex; gap: 10px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; }
+  .shots figure { flex: none; width: 168px; }
+  .shots .shot { height: 112px; background: var(--panel); border-radius: 6px; overflow: hidden; }
+  .shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .shots figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .target { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .target span { flex: 1; overflow-wrap: anywhere; }
+  .icon { display: grid; place-items: center; color: var(--muted); }
+  .icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .side-actions { display: flex; flex-wrap: wrap; margin: 8px 0 0 -10px; }
 
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
@@ -123,8 +140,18 @@
   dialog { margin: auto; width: min(980px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
   dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
   dialog::backdrop { background: rgb(0 0 0 / .5); }
-  #photoBox { display: grid; place-items: center; padding: 0 18px 18px; min-height: 0; }
-  #photoBox img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  dialog[open]#photo { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #photoBox { padding: 0 18px; min-height: 0; overflow: hidden; }
+  #photoBox div { position: relative; margin: 0 auto; }
+  #photoBox img { display: block; width: 100%; height: 100%; }
+  #photoBox i { position: absolute; border: 3px solid #fff; outline: 2px solid var(--accent); border-radius: 6px; }
+  #photoText { overflow-wrap: anywhere; }
+  #photo .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; }
+  #confirm { width: min(480px, calc(100vw - 48px)); height: fit-content; padding: 22px 24px; }
+  dialog[open]#confirm { display: block; }
+  #confirm h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+  #confirm p { color: var(--muted); }
+  #confirm .actions { justify-content: flex-end; margin-top: 20px; }
   #photoPath { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
 </style>
 </head>
@@ -135,8 +162,9 @@
   <section id="start" class="page">
     <h2>Wessen Fotos willst du sortieren?</h2>
     <p>Wähle einen Fotoordner, Unterordner zählen mit. Du sagst, wer wer ist, und bekommst für jede Person einen Ordner mit Kopien.</p>
-    <p>Die Originale werden nur gelesen, und nichts verlässt diesen Rechner. Die Namen gelten, bis du das Programm schließt.</p>
+    <p>Die Originale werden nur gelesen, und nichts verlässt diesen Rechner.</p>
     <button id="choose" class="primary">Ordner wählen</button>
+    <div id="startRemember"></div>
     <div id="startProblem" class="problem" role="alert" hidden></div>
   </section>
 
@@ -153,9 +181,16 @@
 
   <section id="copy" class="page" hidden>
     <h2 id="copyTitle"></h2>
-    <p id="copyText"></p>
+    <p>Die Fotos werden kopiert, die Originale bleiben, wo sie sind.</p>
+    <div id="shared" class="shared" hidden>
+      <h3 id="sharedTitle"></h3>
+      <div id="shots" class="shots"></div>
+      <label class="check"><input type="radio" name="shared" id="each" checked>In den Ordner jeder Person kopieren</label>
+      <label class="check"><input type="radio" name="shared" id="together">Nur einmal kopieren, in den Ordner „Mehrere Personen“</label>
+    </div>
     <ul id="plan" class="folders"></ul>
     <label class="check" id="restRow"><input type="checkbox" id="rest"><span id="restText"></span></label>
+    <div id="targetRow" class="target" hidden><span id="targetText"></span><button id="change">Ändern</button></div>
     <div id="copyProblem" class="problem" role="alert" hidden></div>
   </section>
 
@@ -164,6 +199,7 @@
     <p id="doneText"></p>
     <ul id="doneFolders" class="folders"></ul>
     <div id="doneProblems"></div>
+    <div id="doneRemember"></div>
   </section>
 </main>
 
@@ -175,14 +211,19 @@
     <button id="stop">Anhalten</button>
     <button id="back">Zurück zu den Personen</button>
     <button id="toCopy" class="primary">Weiter zum Kopieren</button>
-    <button id="go" class="primary">Zielordner wählen und kopieren</button>
+    <button id="go" class="primary"></button>
     <button id="openTarget" class="primary">Ordner öffnen</button>
   </div>
 </footer>
 
 <dialog id="photo" aria-label="Ganzes Foto">
-  <header><span id="photoPath"></span><button id="photoClose">Schließen</button></header>
+  <header><span id="photoText"></span><button id="photoClose">Schließen</button></header>
   <div id="photoBox"></div>
+  <div class="bar"><span id="photoPath"></span><span class="actions"><button id="photoPrev">Vorheriges</button><button id="photoNext">Nächstes</button></span></div>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle"></h2><p id="confirmText"></p>
+  <div class="actions"><button id="confirmNo"></button><button id="confirmYes" class="primary"></button></div>
 </dialog>
 <datalist id="names"></datalist>
 
@@ -211,14 +252,18 @@ let backToOpen = false;    // nach "Ist das auch ...?" weiter mit der naechsten 
 let picks = new Set();     // angeklickte Gesichter (Gruppenansicht) oder Gruppen
 let running = 'scan';      // scan | copy
 let stopping = false;
-let target = '';
+let target = '';           // gewaehlter Zielordner
+let copied = false;        // Stand ist schon kopiert
+let pileSize = 60;
+let remember = { on: false, people: 0 };
+let started = 0;           // Beginn des Laufs, fuer die Restzeit
 let note = '';
 
 const persons = () => state.groups.filter(g => g.name).sort((a, b) => a.name.localeCompare(b.name, 'de'));
 const unnamed = () => state.groups.filter(g => !g.name && !g.ignored);
 const open = () => unnamed().filter(g => g.photos > 1);
 const single = () => unnamed().filter(g => g.photos === 1)
-  .sort((a, b) => b.score - a.score);
+  .sort((a, b) => b.score - a.score || a.id - b.id);
 const ignored = () => state.groups.filter(g => g.ignored);
 const byId = id => state.groups.find(g => g.id === id);
 const candidates = person => unnamed().filter(g => g.guess && same(g.guess, person.name))
@@ -244,6 +289,7 @@ function renderFooter() {
   $('toCopy').hidden = screen !== 'people';
   $('toCopy').disabled = !named;
   $('go').hidden = screen !== 'copy';
+  $('go').textContent = target ? `${photos(copyCount)} kopieren` : 'Zielordner wählen';
   $('openTarget').hidden = screen !== 'done' || !target;
   let text = '';
   if (screen === 'start') text = 'JPG, PNG, TIFF, WebP, HEIC';
@@ -252,9 +298,8 @@ function renderFooter() {
       ? 'Was bis zum Anhalten gelesen ist, kannst du verwenden.' : 'Schon kopierte Fotos bleiben im Zielordner.';
   }
   if (screen === 'people') {
-    text = note || (named ? `${num(state.assigned)} von ${photos(state.photos)} zugeordnet` : 'Noch wurde nichts kopiert.');
+    text = note || (named ? `${num(state.assigned)} von ${photos(state.photos)} zugeordnet` : 'Nenne nur, wen du suchst. Alle anderen bekommen keinen Ordner.');
   }
-  if (screen === 'copy') text = 'Noch wurde nichts kopiert.';
   $('footText').textContent = text;
 }
 
@@ -300,9 +345,10 @@ async function loadImages() {
 
 // ── Personen ─────────────────────────────────────────────────────────────────
 function update(next, message = '') {
+  if (next !== state) copied = false;
   state = next;
   note = message;
-  $('names').replaceChildren(...persons().map(g => el('option', { value: g.name })));
+  $('names').replaceChildren(...state.names.map(n => el('option', { value: n })));
   if (typeof view === 'number' && !byId(view)) view = 'open';
   render();
 }
@@ -311,6 +357,7 @@ function go(next) {
   view = next;
   note = '';
   backToOpen = false;
+  pileSize = 60;
   render();
 }
 
@@ -348,7 +395,35 @@ function renderSide() {
   $('side').append(el('h2', { textContent: 'Personen' }));
   if (!list.length) $('side').append(el('p', { textContent: 'Noch niemand benannt.' }));
   list.forEach(g => $('side').append(nav(g.id, g.name, g.photos, g.faces[0])));
+  $('side').append(rememberBox());
   $('side').scrollTop = scroll;
+}
+
+// Personen merken: freiwillig, ausschalten loescht
+function rememberBox() {
+  const input = el('input', { type: 'checkbox', checked: remember.on });
+  input.onchange = async () => {
+    const wanted = input.checked;
+    if (!wanted && remember.people && !await confirm('Gemerkte Personen löschen?',
+      `${count(remember.people, 'Person wird', 'Personen werden')} vergessen. Fotos und Ordner bleiben unverändert.`, 'Löschen', 'Behalten')) {
+      input.checked = true;
+      return;
+    }
+    remember = await api().set_remember(wanted);
+    if (remember.on !== wanted) note = 'Das konnte nicht gespeichert werden.';
+    if (screen === 'people') renderSide();
+    if (screen === 'done') $('doneRemember').replaceChildren(rememberBox());
+    if (screen === 'start') renderStart();
+    renderFooter();
+  };
+  return el('label', { className: 'remember' }, input, 'Personen merken',
+    el('small', { textContent: remember.on
+      ? `${count(remember.people, 'Person', 'Personen')} gespeichert, nur auf diesem Rechner. Ausschalten löscht sie.`
+      : 'Beim nächsten Mal werden sie erkannt. Dafür werden Gesichtsmerkmale auf diesem Rechner gespeichert.' }));
+}
+
+function renderStart() {
+  $('startRemember').replaceChildren(...(remember.on ? [rememberBox()] : []));
 }
 
 // Eine Gruppe nach der anderen, die groesste zuerst
@@ -368,8 +443,12 @@ function renderOpen(box) {
 
   const guess = group.guess;
   box.append(el('h2', { textContent: guess ? `Ist das ${guess}?` : 'Wer ist das?' }),
-    el('p', { textContent: photos(group.photos) }));
-  const row = el('div', { className: 'big' }, ...group.faces.slice(0, group.faces.length > 10 ? 9 : 10).map(i => face(i)));
+    el('p', { textContent: `Auf ${group.photos === 1 ? 'einem Foto' : num(group.photos) + ' Fotos'}. Ein Klick aufs Gesicht zeigt das ganze Foto.` }));
+  const row = el('div', { className: 'big' }, ...group.faces.slice(0, group.faces.length > 10 ? 9 : 10).map(i => {
+    const node = face(i);
+    node.onclick = () => lookAt(i, group.faces);
+    return node;
+  }));
   if (group.faces.length > 10) row.append(button(`+${num(group.faces.length - 9)}`, () => go(group.id)));
   box.append(row);
 
@@ -377,13 +456,29 @@ function renderOpen(box) {
   input.setAttribute('list', 'names');
   input.setAttribute('aria-label', 'Name dieser Person');
   const form = el('form', { className: 'namebar' });
-  if (guess) form.append(button(`Ja, das ist ${guess}`, () => name([group.id], guess), 'primary'));
+  if (guess) {
+    form.append(button('Ja', () => name([group.id], guess), 'primary'), button('Nein', async () => {
+      const next = await api().assign([], guess, [group.id]);
+      update(next);
+    }));
+  }
   form.append(input, el('button', { textContent: 'Übernehmen', className: guess ? '' : 'primary' }));
-  form.onsubmit = e => { e.preventDefault(); name([group.id], input.value); };
+  form.onsubmit = e => { e.preventDefault(); name([group.id], input.value || guess); };
   box.append(form);
 
   const others = group.near.filter(n => n !== guess);
-  if (others.length) box.append(el('div', { className: 'chips' }, 'Schon benannt:', ...others.map(n => button(n, () => name([group.id], n)))));
+  if (others.length) {
+    box.append(el('div', { className: 'chips' }, 'Schon benannt:', ...others.map((n, i) => {
+      const chip = button(n, () => name([group.id], n));
+      chip.append(el('kbd', { textContent: i + 1 }));
+      return chip;
+    })));
+    input.onkeydown = e => {   // Ziffer im leeren Feld waehlt eine Person
+      if (input.value || e.ctrlKey || e.altKey || e.metaKey || !others[Number(e.key) - 1]) return;
+      e.preventDefault();
+      name([group.id], others[Number(e.key) - 1]);
+    };
+  }
   box.append(el('div', { className: 'side-actions' },
     button('Überspringen', () => { skipped.add(group.id); current = null; note = ''; render(); }, 'plain'),
     button('Ausblenden', async () => { current = null; update(await api().ignore([group.id]), 'Ausgeblendet. Diese Person bekommt keinen Ordner.'); }, 'plain'),
@@ -392,7 +487,7 @@ function renderOpen(box) {
 
   const rest = groups.filter(g => g !== group);
   if (!rest.length) return;
-  box.append(el('h3', { textContent: 'Danach' }), el('div', { className: 'cards' }, ...rest.map(g => {
+  box.append(el('h3', { textContent: `Danach noch ${num(rest.length)}` }), el('div', { className: 'cards' }, ...rest.slice(0, 18).map(g => {
     const card = el('button', { className: 'card' }, face(g.faces[0]), photos(g.photos));
     card.onclick = () => { current = g.id; note = ''; render(); };
     return card;
@@ -417,17 +512,20 @@ function renderGroup(box, group) {
   if (group.name) {
     const input = el('input', { type: 'text', value: group.name, maxLength: 80 });
     input.setAttribute('aria-label', 'Name');
-    const form = el('form', { className: 'namebar' }, input, button('Umbenennen', () => form.requestSubmit()));
+    const form = el('form', { className: 'namebar' }, input, el('button', { textContent: 'Speichern' }));
     form.onsubmit = async e => {
       e.preventDefault();
       if (!input.value.trim() || input.value.trim() === group.name) return;
       update(await api().rename(group.id, input.value));
     };
     const similar = candidates(group);
-    box.append(el('h2', { textContent: group.name }), el('p', { textContent: photos(group.photos) }));
+    form.hidden = true;
+    form.style.marginTop = '12px';
+    box.append(el('div', { className: 'title' }, el('h2', { textContent: group.name }),
+      button('Umbenennen', () => { form.hidden = false; input.focus(); input.select(); }, 'plain')),
+      el('p', { textContent: photos(group.photos) }), form);
     if (similar.length) box.append(ask(group, similar));
     box.append(el('h3', { textContent: 'Zugeordnete Gesichter' }), tiles(group.faces.map(i => [i, i])));
-    box.append(el('h3', { textContent: 'Name ändern' }), form);
   } else {
     box.append(el('h2', { textContent: 'Gesichter prüfen' }),
       el('p', { textContent: `${photos(group.photos)}, noch ohne Namen. Klicke an, wer nicht dazugehört.` }),
@@ -473,7 +571,21 @@ function renderPile(box, title, groups, text) {
   if (!groups.length) { view = 'open'; renderSide(); renderOpen(box); return; }
   box.append(el('h2', { textContent: title }), el('p', { textContent: text }),
     el('h3', { textContent: count(groups.length, 'Gesicht', 'Gesichter') }),
-    tiles(groups.map(g => [g.faces[0], g.id, g.photos])));
+    tiles(groups.slice(0, pileSize).map(g => [g.faces[0], g.id, g.photos])));
+  const more = el('div', { className: 'side-actions' });
+  if (groups.length > pileSize) {
+    more.append(button(`${num(Math.min(120, groups.length - pileSize))} weitere zeigen`, () => {
+      const chosen = [...picks], scroll = box.scrollTop;
+      pileSize += 120;
+      render();
+      chosen.forEach(k => picks.add(k));
+      box.querySelectorAll('.tile').forEach((n, i) => n.setAttribute('aria-pressed', picks.has(groups[i].id)));
+      box.scrollTop = scroll;
+      renderBar();
+    }, 'plain'));
+  }
+  if (view === 'single') more.append(button('Alle ausblenden', async () => update(await api().ignore(groups.map(g => g.id)), 'Ausgeblendet. „Rückgängig“ holt sie zurück.'), 'plain'));
+  box.append(more);
 }
 
 function tiles(items) {
@@ -490,7 +602,7 @@ function tile(index, n, set, key, changed) {
     node.setAttribute('aria-pressed', set.has(key));
     changed();
   };
-  node.ondblclick = () => lookAt(index);
+  node.ondblclick = () => lookAt(index, [index]);
   return node;
 }
 
@@ -513,35 +625,93 @@ function renderBar() {
     else name(chosen, input.value);
   };
   bar.replaceChildren(el('span', { textContent: `${num(chosen.length)} ausgewählt` }));
-  if (chosen.length === 1) bar.append(button('Foto ansehen', () => lookAt(inGroup ? chosen[0] : byId(chosen[0]).faces[0]), 'plain'));
+  if (chosen.length === 1) bar.append(button('Foto ansehen', () => lookAt(inGroup ? chosen[0] : byId(chosen[0]).faces[0], inGroup ? byId(view).faces : [byId(chosen[0]).faces[0]]), 'plain'));
   if (inGroup) bar.append(button('Gehört nicht dazu', async () => update(await api().move_faces(view, chosen), 'Herausgenommen.')));
   else if (view === 'single') bar.append(button('Ausblenden', async () => update(await api().ignore(chosen), 'Ausgeblendet.')));
   else bar.append(button('Zurückholen', async () => update(await api().ignore(chosen, false), 'Zurückgeholt.')));
   bar.append(form);
 }
 
-async function lookAt(index) {
-  if ($('photo').open) return;
+// Ganzes Foto mit Rahmen um das gemeinte Gesicht
+let shown = [];
+let shownAt = 0;
+async function lookAt(index, list) {
+  shown = list;
+  shownAt = list.indexOf(index);
   const result = await api().get_photo(index);
+  if (shown[shownAt] !== index) return;   // inzwischen weitergeklickt
+  $('photoText').textContent = result.names.length ? `Benannt auf diesem Foto: ${result.names.join(', ')}` : 'Noch niemand auf diesem Foto benannt';
   $('photoPath').textContent = result.path;
-  $('photoBox').replaceChildren(...(result.image ? [el('img', { src: result.image, alt: 'Ganzes Foto' })] : []));
+  $('photoPrev').hidden = $('photoNext').hidden = list.length < 2;
+  $('photoPrev').disabled = shownAt === 0;
+  $('photoNext').disabled = shownAt === list.length - 1;
+  $('photoBox').replaceChildren();
   if (!$('photo').open) $('photo').showModal();
+  if (!result.image) return;
+  const img = el('img', { alt: 'Ganzes Foto' });
+  const frame = el('div', {}, img);
+  img.onload = () => {
+    const box = $('photoBox');
+    const scale = Math.min((box.clientWidth - 36) / img.naturalWidth, box.clientHeight / img.naturalHeight, 1.5);
+    frame.style.width = img.naturalWidth * scale + 'px';
+    frame.style.height = img.naturalHeight * scale + 'px';
+    const [x, y, w, h] = result.box;
+    const mark = el('i');
+    Object.assign(mark.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' });
+    frame.append(mark);
+  };
+  img.src = result.image;
+  $('photoBox').append(frame);
 }
+
+// Rueckfrage im Fenster statt confirm(): das haelt in WebView2 alles an.
+function confirm(title, text, yes, no) {
+  if ($('confirm').open) return Promise.resolve(false);
+  $('confirmTitle').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = yes;
+  $('confirmNo').textContent = no;
+  return new Promise(resolve => {
+    let answer = false;
+    $('confirmYes').onclick = () => { answer = true; $('confirm').close(); };
+    $('confirmNo').onclick = () => $('confirm').close();
+    $('confirm').onclose = () => resolve(answer);
+    $('confirm').showModal();
+    $('confirmNo').focus();
+  });
+}
+
+window._onClosing = async () => {
+  const copying = screen === 'running' && running === 'copy';
+  if (screen === 'running' && !copying || await confirm(copying ? 'Kopieren abbrechen?' : 'Ohne Kopieren schließen?',
+    copying ? 'Schon kopierte Fotos bleiben im Zielordner.' : 'Die Namen, die du vergeben hast, gehen verloren.',
+    'Schließen', 'Zurück')) api().quit();
+};
 
 // ── Lesen und Kopieren ───────────────────────────────────────────────────────
 function startRun(kind, title) {
   running = kind;
   stopping = false;
   $('runTitle').textContent = title;
+  started = Date.now();
   window._onProgress(0, 0);
   show('running');
 }
 
-window._onProgress = (done, total) => {
+window._onProgress = (done, total, faces) => {
   $('progress').max = total || 1;
   $('progress').value = done;
-  $('count').textContent = !total ? 'Wird vorbereitet …'
-    : done === total && running === 'scan' ? 'Gesichter werden gruppiert …' : `${num(done)} von ${num(total)}`;
+  if (!total) { $('count').textContent = 'Wird vorbereitet …'; return; }
+  if (done === total && running === 'scan') { $('count').textContent = 'Gesichter werden gruppiert …'; return; }
+  const parts = [`${num(done)} von ${num(total)} Fotos`];
+  if (running === 'copy') parts[0] = `${num(done)} von ${num(total)} Kopien`;
+  if (faces) parts.push(count(faces, 'Gesicht gefunden', 'Gesichter gefunden'));
+  const passed = (Date.now() - started) / 1000;
+  if (passed > 5 && done > 9) {
+    const left = passed / done * (total - done);
+    parts.push(left < 60 ? 'weniger als eine Minute' : `noch etwa ${count(Math.round(left / 60), 'Minute', 'Minuten')}`);
+  }
+  $('count').textContent = parts.join(', ');
 };
 
 window._onDone = async result => {
@@ -559,7 +729,9 @@ window._onDone = async result => {
     backToOpen = false;
     state = await api().get_state();
     show('people');
-    update(state, result.cancelled ? 'Angehalten. Du siehst nur den gelesenen Teil.'
+    target = '';
+    update(state, result.recognized ? `${count(result.recognized, 'gemerkte Person', 'gemerkte Personen')} wiedererkannt.`
+      : result.cancelled ? 'Angehalten. Du siehst nur den gelesenen Teil.'
       : state.unreadable.length ? `${photos(state.unreadable.length)} nicht lesbar.` : '');
     return;
   }
@@ -567,14 +739,29 @@ window._onDone = async result => {
   show('done');
 };
 
+const ICONS = {
+  'Mehrere Personen': 'M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11zM3 19c0-3.2 2.6-5 6-5s6 1.8 6 5zM15.5 10.6a2.8 2.8 0 1 0-.6-5.4M17 14.2c2.5.4 4 2 4 4.8h-3',
+  '': 'M3 6.5h6l2 2.2h10v10.8H3z',
+};
 function folderRow(folder) {
-  const cover = folder.cover === undefined || folder.cover === null ? el('div', { className: 'face avatar' }) : face(folder.cover, 'avatar');
+  let cover;
+  if (folder.cover === undefined || folder.cover === null) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    path.setAttribute('d', ICONS[folder.name] || ICONS['']);
+    svg.append(path);
+    cover = el('div', { className: 'avatar icon' }, svg);
+  } else cover = face(folder.cover, 'avatar');
   return el('li', {}, cover, el('b', { textContent: folder.name }), el('span', { textContent: photos(folder.photos) }));
 }
 
 let covers = {};
+let copyCount = 0;
 function renderDone(result) {
   target = result.target;
+  copied = !result.cancelled && !result.errorCount;
+  $('doneRemember').replaceChildren(rememberBox());
   const extra = result.copies - result.photos;
   $('doneTitle').textContent = result.photos ? `${photos(result.photos)} kopiert` : 'Nichts Neues kopiert';
   $('doneText').textContent = [
@@ -598,48 +785,87 @@ function problem(id, text) {
 }
 
 async function chooseSource() {
+  if (screen !== 'start' && persons().length && !copied && !remember.on
+    && !await confirm('Anderen Ordner wählen?', 'Die Namen, die du vergeben hast, gehen dabei verloren.', 'Verwerfen', 'Zurück')) return;
   const folder = await api().select_folder();
   if (!folder) return;
   problem('startProblem', '');
   startRun('scan', 'Gesichter werden gesucht');
-  if (!await api().start_scan(folder)) show('start');
+  if (!await api().start_scan(folder)) show(state ? 'people' : 'start');
 }
 
 async function renderCopy() {
-  const plan = await api().preview_copy($('rest').checked);
+  const plan = await api().preview_copy($('rest').checked, $('together').checked);
+  copyCount = plan.photos;
   covers = Object.fromEntries(plan.folders.map(f => [f.name, f.cover]));
-  $('copyTitle').textContent = `${count(plan.folders.length, 'Ordner wird', 'Ordner werden')} angelegt`;
-  $('copyText').textContent = 'Die Fotos werden kopiert, die Originale bleiben, wo sie sind. Ein Foto mit mehreren Personen kommt in jeden ihrer Ordner.';
+  $('copyTitle').textContent = `${photos(plan.photos)} in ${count(plan.folders.length, 'Ordner', 'Ordner')} kopieren`;
+  $('shared').hidden = !plan.several;
+  $('sharedTitle').textContent = plan.several === 1 ? 'Auf einem Foto sind mehrere benannte Personen' : `Auf ${num(plan.several)} Fotos sind mehrere benannte Personen`;
   $('plan').replaceChildren(...plan.folders.map(folderRow));
   $('restRow').hidden = !plan.rest;
   $('restText').textContent = `Auch ${photos(plan.rest)} ohne benannte Person kopieren, in den Ordner „Nicht zugeordnet“`;
+  $('targetRow').hidden = !target;
+  $('targetText').textContent = `Ziel: ${target}`;
   problem('copyProblem', '');
+  renderFooter();
+  const key = plan.examples.map(e => e.face).join();
+  if ($('shots').dataset.key === key) return;
+  $('shots').dataset.key = key;
+  const nodes = plan.examples.map(e => el('div', { className: 'shot' }));
+  $('shots').replaceChildren(...plan.examples.map((e, i) =>
+    el('figure', { title: e.names.join(', ') }, nodes[i], el('figcaption', { textContent: e.names.join(', ') }))));
+  const small = await api().get_small_photos(plan.examples.map(e => e.face));
+  plan.examples.forEach((e, i) => { if (small[e.face]) nodes[i].replaceChildren(el('img', { src: small[e.face], alt: '' })); });
+}
+
+const REASONS = {
+  inside: 'Der Zielordner liegt im gelesenen Fotoordner. Wähle einen Ordner außerhalb, sonst würden die Kopien beim nächsten Mal mitgelesen.',
+  space: 'Auf dem Ziellaufwerk ist nicht genug Platz.',
+  missing: 'Der Zielordner wurde nicht gefunden.',
+};
+
+async function chooseTarget() {
+  const folder = await api().select_folder();
+  if (!folder) return;
+  const reason = await api().check_target(folder);
+  target = reason ? '' : folder;
+  await renderCopy();
+  problem('copyProblem', REASONS[reason] || '');
 }
 
 async function startCopy() {
-  const folder = await api().select_folder();
-  if (!folder) return;
+  if (!target) { chooseTarget(); return; }
   startRun('copy', 'Fotos werden kopiert');
-  const reason = await api().start_copy(folder, $('rest').checked);
+  const reason = await api().start_copy(target, $('rest').checked, $('together').checked);
   if (!reason) return;
   show('copy');
-  problem('copyProblem', {
-    inside: 'Der Zielordner liegt im gelesenen Fotoordner. Wähle einen Ordner außerhalb, sonst würden die Kopien beim nächsten Mal mitgelesen.',
-    space: 'Auf dem Ziellaufwerk ist nicht genug Platz.',
-    missing: 'Der Zielordner wurde nicht gefunden.',
-  }[reason] || 'Das Kopieren konnte nicht starten.');
+  problem('copyProblem', REASONS[reason] || 'Das Kopieren konnte nicht starten.');
 }
 
 $('choose').onclick = $('restart').onclick = chooseSource;
 $('stop').onclick = () => { stopping = true; renderFooter(); api().cancel(); };
 $('undo').onclick = async () => { backToOpen = false; update(await api().undo(), 'Letzte Änderung zurückgenommen.'); };
-$('back').onclick = () => show('people');
+$('back').onclick = () => { show('people'); render(); };
 $('toCopy').onclick = async () => { await renderCopy(); show('copy'); };
-$('rest').onchange = renderCopy;
+$('rest').onchange = $('each').onchange = $('together').onchange = renderCopy;
+$('change').onclick = chooseTarget;
+$('photoPrev').onclick = () => lookAt(shown[shownAt - 1], shown);
+$('photoNext').onclick = () => lookAt(shown[shownAt + 1], shown);
 $('go').onclick = startCopy;
 $('openTarget').onclick = () => api().open_folder(target);
 $('photoClose').onclick = () => $('photo').close();
+$('photo').onkeydown = e => {
+  if (e.key === 'ArrowLeft' && !$('photoPrev').disabled) $('photoPrev').click();
+  if (e.key === 'ArrowRight' && !$('photoNext').disabled) $('photoNext').click();
+};
 show('start');
+
+async function loadRemember() {
+  remember = await api().get_remember();
+  if (screen === 'start') renderStart();
+}
+if (window.pywebview && window.pywebview.api && window.pywebview.api.get_remember) loadRemember();
+else window.addEventListener('pywebviewready', loadRemember);
 </script>
 </body>
 </html>

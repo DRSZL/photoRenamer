@@ -3,7 +3,9 @@ Prototyp: Fotos nach Personen in Ordner kopieren.
 
 Liest einen Ordner, gruppiert die Gesichter und KOPIERT die Fotos jeder
 benannten Person in einen eigenen Ordner. Die Originale werden nur gelesen.
-Kein Netzwerkzugriff; die Gesichtsdaten bleiben im Arbeitsspeicher.
+Kein Netzwerkzugriff. Gesichtsmerkmale bleiben im Arbeitsspeicher, ausser der
+Nutzer schaltet "Personen merken" ein; dann liegen sie in personen.json im
+Benutzerprofil, bis er es wieder ausschaltet.
 """
 import base64
 import io
@@ -13,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 import numpy as np
 import webview
@@ -33,6 +36,7 @@ if _HEIC:
 
 _FACE_SIZE = 144
 _REST_FOLDER = 'Nicht zugeordnet'
+_SHARED_FOLDER = 'Mehrere Personen'
 # Zwischen "sicher dieselbe" und "sicher nicht": nur als Frage anzeigen.
 _SUGGEST_FROM = 0.36
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL',
@@ -42,6 +46,17 @@ _RESERVED = {'CON', 'PRN', 'AUX', 'NUL',
 def resource_path(name):
     base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
+
+
+def store_path():
+    """Datei fuer gemerkte Personen, im selben Ordner wie beim PhotoRenamer."""
+    if sys.platform == 'win32':
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+    elif sys.platform == 'darwin':
+        base = os.path.expanduser('~/Library/Application Support')
+    else:
+        base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+    return os.path.join(base, 'PhotoRenamer', 'personen.json')
 
 
 def find_photos(folder):
@@ -120,6 +135,10 @@ class Api:
         self._lock = threading.RLock()
         self._busy = False
         self._cancel = False
+        self._quit = False
+        self._remembering = False
+        self._stored = {}       # gemerkte Personen: Name -> (Merkmal, Anzahl)
+        self._load_people()
         self._reset('')
 
     def _reset(self, source):
@@ -132,6 +151,10 @@ class Api:
         self._groups = []
         self._next_id = 1
         self._undo = []
+        # Gemerkte Personen als Vergleich fuer diesen Lauf. Umbenennen aendert
+        # sie mit, deshalb gehoeren sie zu dem, was "Rueckgaengig" zuruecksetzt.
+        self._known = dict(self._stored)
+        self._unsaved = False   # benannt, aber noch nicht kopiert
 
     # ── Ordner waehlen ───────────────────────────────────────────────────────
 
@@ -185,17 +208,132 @@ class Api:
                 img = gesichter.load_photo(path)
                 found = self._engine.faces(img)
                 new = [{'photo': path, 'feature': feature,
-                        'size': min(box[2:]), 'image': _face_image(img, box)}
+                        'size': min(box[2:]), 'box': self._relative(box, img),
+                        'image': _face_image(img, box)}
                        for box, feature in found]
             except Exception as e:
                 self._unreadable.append({'path': path, 'reason': str(e)})
             else:
                 self._photos.append(path)
                 self._faces += new
-            self._call('_onProgress', n, len(paths))
+            self._call('_onProgress', n, len(paths), len(self._faces))
         self._groups = [self._new_group(g) for g in gesichter.group(
             [f['feature'] for f in self._faces], [f['photo'] for f in self._faces])]
-        return {'kind': 'scan', 'total': len(paths), 'cancelled': self._cancel}
+        return {'kind': 'scan', 'total': len(paths), 'cancelled': self._cancel,
+                'recognized': self._recognize()}
+
+    @staticmethod
+    def _relative(box, img):
+        x, y, w, h = box
+        return [x / img.width, y / img.height, w / img.width, h / img.height]
+
+    def _recognize(self):
+        """Gemerkte Personen gleich benennen, wo sie so aehnlich sind wie
+        Gesichter innerhalb einer Gruppe. Liefert die Zahl der Personen."""
+        if not self._known:
+            return 0
+        names = list(self._known)
+        means = np.stack([self._known[n][0] for n in names])
+        for group in list(self._groups):
+            scores = means @ self._mean(group)
+            best = int(scores.argmax())
+            if scores[best] < gesichter.SAME_PERSON:
+                continue
+            person = self._named(names[best])
+            if person is None:
+                group['name'] = names[best]
+            elif not self._photo_set([person]) & self._photo_set([group]):
+                person['faces'] = sorted(person['faces'] + group['faces'])
+                self._groups.remove(group)
+        found = sum(1 for g in self._groups if g['name'])
+        self._unsaved = found > 0
+        return found
+
+    # ── Personen merken (freiwillig) ─────────────────────────────────────────
+
+    def _load_people(self):
+        try:
+            with open(store_path(), encoding='utf-8') as f:
+                data = json.load(f)
+            for person in data['persons']:
+                feature = np.array(person['feature'], dtype=np.float32)
+                if feature.shape == (128,):
+                    self._stored[str(person['name'])] = (feature, int(person['faces']))
+            self._remembering = True
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError):
+            self._stored = {}
+
+    def _save_people(self):
+        """Gemerkte Personen plus die aus diesem Lauf; False, wenn es scheitert."""
+        people = dict(self._known)
+        for g in self._groups:
+            if not g['name']:
+                continue
+            count, feature = len(g['faces']), self._mean(g)
+            key = next((n for n in people if n.casefold() == g['name'].casefold()), None)
+            if key is not None:
+                old, n = people.pop(key)
+                feature, count = (old * n + feature * count) / (n + count), n + count
+            people[g['name']] = (feature, count)
+        path = store_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + '.tmp', 'w', encoding='utf-8') as f:
+                json.dump({'version': 1, 'persons': [
+                    {'name': n, 'faces': c, 'feature': [round(float(v), 5) for v in feature]}
+                    for n, (feature, c) in people.items()]}, f, ensure_ascii=False)
+            os.replace(path + '.tmp', path)
+        except OSError:
+            return False
+        self._stored = people
+        return True
+
+    def set_remember(self, on):
+        """Ausschalten loescht die gespeicherten Merkmale sofort."""
+        with self._lock:
+            if on:
+                self._remembering = self._save_people()
+            else:
+                try:
+                    os.remove(store_path())
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    return self.get_remember()
+                self._remembering, self._stored = False, {}
+            return self.get_remember()
+
+    def get_remember(self):
+        return {'on': self._remembering, 'people': len(self._stored)}
+
+    def _changed(self):
+        """Nach jeder Aenderung an den Personen."""
+        self._unsaved = any(g['name'] for g in self._groups)
+        if self._remembering:
+            self._save_people()
+        return self.get_state()
+
+    # ── Schliessen ───────────────────────────────────────────────────────────
+
+    def on_closing(self):
+        """Nachfragen, bevor Benanntes oder ein laufendes Kopieren verloren geht."""
+        lost = self._unsaved and not self._remembering
+        if self._quit or not (lost or self._busy):
+            return True
+        # Nicht aus dem Fenster-Thread heraus: evaluate_js wuerde ihn blockieren.
+        threading.Thread(target=self._call, args=('_onClosing',), daemon=True).start()
+        return False
+
+    def quit(self):
+        self._quit = True
+        self._cancel = True
+        for _ in range(100):        # angefangene Kopie noch fertig schreiben
+            if not self._busy:
+                break
+            time.sleep(0.1)
+        self._window.destroy()
 
     # ── Personen ─────────────────────────────────────────────────────────────
 
@@ -216,8 +354,8 @@ class Api:
         return {self._faces[i]['photo'] for g in groups for i in g['faces']}
 
     def _remember(self):
-        self._undo.append([dict(g, faces=list(g['faces']), **{'not': set(g['not'])})
-                           for g in self._groups])
+        self._undo.append(([dict(g, faces=list(g['faces']), **{'not': set(g['not'])})
+                            for g in self._groups], dict(self._known)))
         del self._undo[:-30]
 
     def get_state(self):
@@ -227,18 +365,21 @@ class Api:
         """
         with self._lock:
             named = [g for g in self._groups if g['name']]
-            means = np.stack([self._mean(g) for g in named]) if named else None
+            here = {g['name'].casefold() for g in named}
+            people = [(g['name'], self._mean(g)) for g in named]
+            people += [(n, f) for n, (f, _) in self._known.items() if n.casefold() not in here]
+            means = np.stack([f for _, f in people]) if people else None
             groups = []
             for g in self._groups:
                 near, guess, score = [], '', 0.0
-                if named and not g['name']:
+                if people and not g['name']:
                     scores = means @ self._mean(g)
                     order = [int(i) for i in np.argsort(-scores)]
-                    near = [named[i]['name'] for i in order[:6]]
+                    near = [people[i][0] for i in order[:6]]
                     best = next((i for i in order
-                                 if named[i]['name'].casefold() not in g['not']), None)
+                                 if people[i][0].casefold() not in g['not']), None)
                     if best is not None and scores[best] >= _SUGGEST_FROM:
-                        guess, score = named[best]['name'], float(scores[best])
+                        guess, score = people[best][0], float(scores[best])
                 groups.append({
                     'id': g['id'], 'name': g['name'], 'ignored': g['ignored'],
                     'faces': sorted(g['faces'], key=lambda i: -self._faces[i]['size']),
@@ -247,7 +388,7 @@ class Api:
             return {
                 'source': self._source, 'groups': groups, 'canUndo': bool(self._undo),
                 'photos': len(self._photos), 'withFaces': len(self._photo_set(self._groups)),
-                'assigned': len(self._photo_set(named)),
+                'assigned': len(self._photo_set(named)), 'names': [n for n, _ in people],
                 'unreadable': [u['path'] for u in self._unreadable],
             }
 
@@ -264,8 +405,10 @@ class Api:
             if self._named(name) not in (None, group):
                 return self.assign([group_id], name)
             self._remember()
+            for old in [n for n in self._known if n.casefold() == group['name'].casefold()]:
+                self._known[name] = self._known.pop(old)
             group['name'] = name
-            return self.get_state()
+            return self._changed()
 
     def assign(self, group_ids, name, rejected=()):
         """
@@ -289,7 +432,7 @@ class Api:
                     self._groups.remove(group)
             for group in others:
                 group['not'].add(name.casefold())
-            return self.get_state()
+            return self._changed()
 
     def ignore(self, group_ids, ignored=True):
         """Gruppen beiseitelegen, etwa Fremde im Hintergrund."""
@@ -331,12 +474,13 @@ class Api:
                 self._groups[position:position] = new
             if not group['faces']:
                 self._groups.remove(group)
-            return self.get_state()
+            return self._changed()
 
     def undo(self):
         with self._lock:
             if self._undo and not self._busy:
-                self._groups = self._undo.pop()
+                self._groups, self._known = self._undo.pop()
+                return self._changed()
             return self.get_state()
 
     def get_faces(self, indexes):
@@ -344,46 +488,92 @@ class Api:
                 if 0 <= i < len(self._faces)}
 
     def get_photo(self, index):
-        """Ganzes Foto zu einem Gesicht, zum Nachsehen."""
+        """Ganzes Foto zu einem Gesicht, mit dessen Lage und den Namen darauf."""
         try:
-            path = self._faces[index]['photo']
-            return {'image': _jpeg(gesichter.load_photo(path, 1400)), 'path': path}
+            face = self._faces[index]
+            photo = face['photo']
+            with self._lock:
+                names = [g['name'] for g in self._groups
+                         if g['name'] and photo in self._photo_set([g])]
+            return {'image': _jpeg(gesichter.load_photo(photo, 1400)), 'path': photo,
+                    'box': face['box'], 'names': names}
         except Exception as e:
-            return {'image': '', 'path': str(e)}
+            return {'image': '', 'path': str(e), 'box': None, 'names': []}
+
+    def get_small_photos(self, indexes):
+        """Kleine ganze Fotos zu Gesichtern, fuer die Gruppenbilder."""
+        result = {}
+        for i in indexes[:24]:
+            try:
+                result[str(i)] = _jpeg(gesichter.load_photo(self._faces[i]['photo'], 420))
+            except Exception:
+                result[str(i)] = ''
+        return result
 
     # ── Ordner anlegen ───────────────────────────────────────────────────────
 
-    def _plan(self, with_rest):
-        plan = {}
+    def _people_on_photos(self):
+        """Foto -> Namen der benannten Personen darauf."""
+        photos = {}
         for g in self._groups:
             if g['name']:
-                plan.setdefault(folder_name(g['name']), set()).update(self._photo_set([g]))
-        if with_rest:
-            rest = set(self._photos) - self._photo_set([g for g in self._groups if g['name']])
-            if rest:
-                plan.setdefault(_REST_FOLDER, set()).update(rest)
-        return {name: sorted(photos) for name, photos in plan.items()}
+                for photo in self._photo_set([g]):
+                    photos.setdefault(photo, []).append(g['name'])
+        return photos
 
-    def preview_copy(self, with_rest):
+    def _plan(self, with_rest, shared=False):
+        """
+        Ordnername -> Fotos. shared: Fotos mit mehreren benannten Personen
+        kommen einmal in einen gemeinsamen Ordner statt in jeden einzelnen.
+        """
+        plan = {}
+        people = self._people_on_photos()
+        for g in self._groups:
+            if g['name']:
+                plan.setdefault(folder_name(g['name']), set())
+        for photo, names in people.items():
+            folders = [_SHARED_FOLDER] if shared and len(names) > 1 else map(folder_name, names)
+            for name in folders:
+                plan.setdefault(name, set()).add(photo)
+        if with_rest:
+            plan.setdefault(_REST_FOLDER, set()).update(p for p in self._photos if p not in people)
+        return {name: sorted(photos) for name, photos in plan.items() if photos}
+
+    def preview_copy(self, with_rest, shared=False):
         with self._lock:
-            plan = self._plan(with_rest)
+            plan = self._plan(with_rest, shared)
+            people = self._people_on_photos()
             covers = {folder_name(g['name']): max(g['faces'], key=lambda i: self._faces[i]['size'])
                       for g in self._groups if g['name']}
+            face_of = {}
+            for i, face in enumerate(self._faces):
+                face_of.setdefault(face['photo'], i)
+            several = sorted(p for p, names in people.items() if len(names) > 1)
             return {'folders': [{'name': n, 'photos': len(p), 'cover': covers.get(n)}
                                 for n, p in plan.items()],
-                    'rest': len(self._photos)
-                    - len(self._photo_set([g for g in self._groups if g['name']]))}
+                    'photos': len(set().union(*plan.values())),
+                    'copies': sum(map(len, plan.values())),
+                    'rest': len(self._photos) - len(people),
+                    'several': len(several),
+                    'examples': [{'face': face_of[p], 'names': people[p]} for p in several[:12]]}
 
-    def start_copy(self, target, with_rest):
+    def check_target(self, target):
+        """'' oder der Grund, warum der Zielordner nicht geht."""
+        if not os.path.isdir(target):
+            return 'missing'
+        if is_inside(target, self._source):
+            return 'inside'         # die Kopien waeren beim naechsten Lesen dabei
+        return ''
+
+    def start_copy(self, target, with_rest, shared=False):
         """Liefert '' bei Erfolg, sonst den Grund, warum nichts gestartet ist."""
         with self._lock:
             if self._busy:
                 return 'busy'
-            if not os.path.isdir(target):
-                return 'missing'
-            if is_inside(target, self._source):
-                return 'inside'     # die Kopien waeren beim naechsten Lesen dabei
-            plan = self._plan(with_rest)
+            reason = self.check_target(target)
+            if reason:
+                return reason
+            plan = self._plan(with_rest, shared)
             size = 0
             for photo in (p for photos in plan.values() for p in photos):
                 try:
@@ -414,6 +604,7 @@ class Api:
                     errors.append({'path': photo, 'reason': e.strerror or str(e)})
                 done += 1
                 self._call('_onProgress', done, total)
+        self._unsaved = self._cancel or bool(errors)
         # Ein Foto mit zwei Personen ergibt zwei Kopien, ist aber ein Foto.
         return {'kind': 'copy', 'photos': len(set(copied)), 'copies': len(copied),
                 'present': len(present),
@@ -449,4 +640,5 @@ if __name__ == '__main__':
     api._window = webview.create_window(
         'Fotos nach Personen (Prototyp)', url=resource_path('personen.html'),
         js_api=api, width=1180, height=800, min_size=(760, 560))
+    api._window.events.closing += api.on_closing
     webview.start()
