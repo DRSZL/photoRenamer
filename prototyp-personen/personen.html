@@ -53,7 +53,8 @@
   body > footer { border-top: 1px solid var(--line); }
   header h1 { font-size: 16px; font-weight: 600; flex: none; }
   #source { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #footText { color: var(--muted); }
+  #footText { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+  footer .actions { flex: none; }
   .actions { display: flex; gap: 8px; flex: none; }
   main { min-height: 0; }
   main > section { height: 100%; }
@@ -112,8 +113,6 @@
   .shots .shot { height: 112px; background: var(--panel); border-radius: 6px; overflow: hidden; }
   .shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .shots figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .target { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 8px; border-top: 1px solid var(--line); }
-  .target span { flex: 1; overflow-wrap: anywhere; }
   .icon { display: grid; place-items: center; color: var(--muted); }
   .icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
   .side-actions { display: flex; flex-wrap: wrap; margin: 8px 0 0 -10px; }
@@ -190,7 +189,6 @@
     </div>
     <ul id="plan" class="folders"></ul>
     <label class="check" id="restRow"><input type="checkbox" id="rest"><span id="restText"></span></label>
-    <div id="targetRow" class="target" hidden><span id="targetText"></span><button id="change">Ändern</button></div>
     <div id="copyProblem" class="problem" role="alert" hidden></div>
   </section>
 
@@ -211,6 +209,7 @@
     <button id="stop">Anhalten</button>
     <button id="back">Zurück zu den Personen</button>
     <button id="toCopy" class="primary">Weiter zum Kopieren</button>
+    <button id="change">Ziel ändern</button>
     <button id="go" class="primary"></button>
     <button id="openTarget" class="primary">Ordner öffnen</button>
   </div>
@@ -289,6 +288,7 @@ function renderFooter() {
   $('toCopy').hidden = screen !== 'people';
   $('toCopy').disabled = !named;
   $('go').hidden = screen !== 'copy';
+  $('change').hidden = screen !== 'copy' || !target;
   $('go').textContent = target ? `${photos(copyCount)} kopieren` : 'Zielordner wählen';
   $('openTarget').hidden = screen !== 'done' || !target;
   let text = '';
@@ -300,6 +300,7 @@ function renderFooter() {
   if (screen === 'people') {
     text = note || (named ? `${num(state.assigned)} von ${photos(state.photos)} zugeordnet` : 'Nenne nur, wen du suchst. Alle anderen bekommen keinen Ordner.');
   }
+  if (screen === 'copy' && target) text = `Ziel: ${target}`;
   $('footText').textContent = text;
 }
 
@@ -804,8 +805,6 @@ async function renderCopy() {
   $('plan').replaceChildren(...plan.folders.map(folderRow));
   $('restRow').hidden = !plan.rest;
   $('restText').textContent = `Auch ${photos(plan.rest)} ohne benannte Person kopieren, in den Ordner „Nicht zugeordnet“`;
-  $('targetRow').hidden = !target;
-  $('targetText').textContent = `Ziel: ${target}`;
   problem('copyProblem', '');
   renderFooter();
   const key = plan.examples.map(e => e.face).join();
