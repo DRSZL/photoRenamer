@@ -1,0 +1,61 @@
+name: Build Mac App
+
+on:
+  push:
+    branches: [ "mac-build" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: AppleSilicon
+          - runner: macos-15-intel
+            arch: Intel
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pyinstaller
+
+      - name: Run Tests
+        run: pytest -q tests
+
+      - name: Create App
+        run: |
+          pyinstaller --noconfirm --windowed --name PhotoRenamer \
+            --osx-bundle-identifier io.github.drszl.photorenamer \
+            --add-data "ui.html:." --collect-all pillow_heif photo_organizer.py
+
+      # The app has no command line, so check that its window opens and stays.
+      - name: Check Window
+        run: |
+          mkdir -p out
+          open dist/PhotoRenamer.app
+          sleep 20
+          pgrep -f PhotoRenamer.app/Contents/MacOS/PhotoRenamer
+          screencapture -x out/window-PhotoRenamer.png || true
+          pkill -f PhotoRenamer.app/Contents/MacOS/PhotoRenamer
+
+      # ditto keeps the links and permissions inside the app bundle.
+      - name: Pack App
+        run: ditto -c -k --keepParent dist/PhotoRenamer.app "out/PhotoRenamer-Mac-${{ matrix.arch }}.zip"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoRenamer-Mac-${{ matrix.arch }}
+          path: out/
