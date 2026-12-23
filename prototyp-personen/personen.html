@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fotos nach Personen (Prototyp)</title>
+<style>
+  /* Farben, Schrift und Aufbau wie in der ui.html des PhotoRenamers. */
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --panel: #f3f3f1; --hover: #e9e9e6; --line: #d6d6d1;
+    --text: #18181b; --muted: #5b5b63;
+    --accent: #2563d6; --accent-hover: #1d50b0; --on-accent: #ffffff; --link: #1f57c0;
+    --warn: #734d00; --warn-bg: #fff2cc;
+    --error: #a3271a; --error-bg: #ffe8e4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151517; --panel: #1f1f23; --hover: #2a2a30; --line: #37373e;
+      --text: #f0f0f3; --muted: #aeaeb9;
+      --accent: #2f6bdc; --accent-hover: #2558ba; --link: #8ab2ff;
+      --warn: #ffcb57; --warn-bg: #33290f;
+      --error: #ff9d8f; --error-bg: #3b1e1a;
+    }
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; min-width: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; user-select: none;
+  }
+  [hidden] { display: none !important; }
+  button, input { font: inherit; color: inherit; }
+  button {
+    min-height: 40px; padding: 0 16px; font-weight: 600; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { color: var(--muted); cursor: default; }
+  .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .primary:disabled { background: var(--panel); border-color: var(--line); }
+  .plain { background: none; border-color: transparent; color: var(--link); padding: 0 10px; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  input[type=text] { height: 40px; padding: 0 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; user-select: text; }
+  input[type=text]::placeholder { color: var(--muted); opacity: 1; }
+  input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; min-height: 60px; }
+  body > header { border-bottom: 1px solid var(--line); }
+  body > footer { border-top: 1px solid var(--line); }
+  header h1 { font-size: 16px; font-weight: 600; flex: none; }
+  #source { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #footText { color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex: none; }
+  main { min-height: 0; }
+  main > section { height: 100%; }
+
+  /* Start, Fortschritt, Kopieren, Ergebnis */
+  .page { overflow-y: auto; padding: clamp(24px, 6vh, 52px) clamp(24px, 7vw, 72px); }
+  .page > * { max-width: 760px; }
+  .page h2 { font-size: 26px; line-height: 1.2; font-weight: 600; margin-bottom: 8px; }
+  .page p { color: var(--muted); max-width: 62ch; margin-bottom: 8px; }
+  .page > .primary { margin-top: 12px; }
+  progress { display: block; width: 100%; height: 10px; margin: 18px 0 10px; accent-color: var(--accent); }
+  .problem { background: var(--error-bg); border-radius: 6px; padding: 12px 16px; margin-top: 14px; overflow-wrap: anywhere; user-select: text; }
+  .problem b { color: var(--error); font-weight: 600; }
+  .folders { list-style: none; margin: 16px 0; border-bottom: 1px solid var(--line); }
+  .folders li { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .folders b { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+  .folders span { color: var(--muted); flex: none; }
+  .check { display: flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; }
+
+  /* Personen: links die Liste, rechts die Arbeit */
+  #people { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: clamp(210px, 25%, 290px) minmax(0, 1fr); }
+  #side { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 6px; }
+  #side h2 { font-size: 13px; font-weight: 600; color: var(--muted); padding: 16px 8px 6px; }
+  #side p { color: var(--muted); padding: 0 8px; }
+  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: none; border: 0; font-weight: 400; text-align: left; }
+  .nav[aria-current=true] { background: var(--hover); font-weight: 600; }
+  .nav span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav em { font-style: normal; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .avatar { width: 40px; height: 40px; flex: none; border-radius: 4px; }
+
+  #work { display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+  #content { overflow-y: auto; padding: 20px 22px 26px; }
+  #content h2 { font-size: 22px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+  #content h3 { font-size: 15px; font-weight: 600; margin: 30px 0 10px; }
+  #content p { color: var(--muted); max-width: 68ch; }
+  .face { aspect-ratio: 1; background: var(--panel); overflow: hidden; }
+  .face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+  .big { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 16px; }
+  .big .face { width: 124px; border-radius: 6px; }
+  .big button { width: 124px; height: 124px; padding: 0; color: var(--link); }
+  .namebar { display: flex; flex-wrap: wrap; gap: 8px; }
+  .namebar input { flex: 1; max-width: 330px; min-width: 180px; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); }
+  .chips button { min-height: 34px; padding: 0 13px; color: var(--text); font-weight: 400; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-actions { display: flex; flex-wrap: wrap; margin: 8px 0 0 -10px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
+  .card { min-height: 0; padding: 0; background: none; border: 0; text-align: left; font-weight: 400; color: var(--muted); }
+  .card:hover:not(:disabled) { background: none; }
+  .card:hover .face { opacity: .85; }
+  .card .face { border-radius: 6px; margin-bottom: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+  .tile { position: relative; min-height: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; }
+  .tile[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .tile[aria-pressed=true]::after { content: '✓'; position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); line-height: 24px; }
+  .tile small { position: absolute; left: 5px; bottom: 5px; padding: 0 6px; border-radius: 4px; background: var(--bg); color: var(--text); font-size: 12px; font-weight: 400; }
+  .ask { background: var(--panel); border-radius: 8px; padding: 16px 18px 18px; margin: 18px 0 0; }
+  #content .ask h3 { margin: 0; font-size: 17px; }
+  .ask .tiles { margin: 12px 0 14px; }
+
+  #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 22px; border-top: 1px solid var(--line); background: var(--panel); }
+  #bar > span { margin-right: auto; font-weight: 600; }
+  #bar form { display: flex; gap: 8px; }
+  #bar input { width: 170px; }
+
+  dialog { margin: auto; width: min(980px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  #photoBox { display: grid; place-items: center; padding: 0 18px 18px; min-height: 0; }
+  #photoBox img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  #photoPath { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+</style>
+</head>
+<body>
+<header><h1>Fotos nach Personen</h1><span id="source"></span></header>
+
+<main>
+  <section id="start" class="page">
+    <h2>Wessen Fotos willst du sortieren?</h2>
+    <p>Wähle einen Fotoordner, Unterordner zählen mit. Du sagst, wer wer ist, und bekommst für jede Person einen Ordner mit Kopien.</p>
+    <p>Die Originale werden nur gelesen, und nichts verlässt diesen Rechner. Die Namen gelten, bis du das Programm schließt.</p>
+    <button id="choose" class="primary">Ordner wählen</button>
+    <div id="startProblem" class="problem" role="alert" hidden></div>
+  </section>
+
+  <section id="running" class="page" hidden>
+    <h2 id="runTitle"></h2>
+    <progress id="progress" max="1" value="0"></progress>
+    <p id="count" role="status"></p>
+  </section>
+
+  <section id="people" hidden>
+    <nav id="side" aria-label="Personen"></nav>
+    <div id="work"><div id="content"></div><div id="bar" hidden></div></div>
+  </section>
+
+  <section id="copy" class="page" hidden>
+    <h2 id="copyTitle"></h2>
+    <p id="copyText"></p>
+    <ul id="plan" class="folders"></ul>
+    <label class="check" id="restRow"><input type="checkbox" id="rest"><span id="restText"></span></label>
+    <div id="copyProblem" class="problem" role="alert" hidden></div>
+  </section>
+
+  <section id="done" class="page" hidden>
+    <h2 id="doneTitle"></h2>
+    <p id="doneText"></p>
+    <ul id="doneFolders" class="folders"></ul>
+    <div id="doneProblems"></div>
+  </section>
+</main>
+
+<footer>
+  <span id="footText" role="status"></span>
+  <div class="actions">
+    <button id="restart" class="plain">Anderer Ordner</button>
+    <button id="undo">Rückgängig</button>
+    <button id="stop">Anhalten</button>
+    <button id="back">Zurück zu den Personen</button>
+    <button id="toCopy" class="primary">Weiter zum Kopieren</button>
+    <button id="go" class="primary">Zielordner wählen und kopieren</button>
+    <button id="openTarget" class="primary">Ordner öffnen</button>
+  </div>
+</footer>
+
+<dialog id="photo" aria-label="Ganzes Foto">
+  <header><span id="photoPath"></span><button id="photoClose">Schließen</button></header>
+  <div id="photoBox"></div>
+</dialog>
+<datalist id="names"></datalist>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = () => window.pywebview.api;
+const num = n => n.toLocaleString('de');
+const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+const photos = n => count(n, 'Foto', 'Fotos');
+const same = (a, b) => a.toLocaleLowerCase('de') === b.toLocaleLowerCase('de');
+
+// Namen und Pfade sind fremde Daten: sie gehen nur durch textContent/value.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+
+let screen = 'start';      // start | running | people | copy | done
+let state = null;          // Ergebnis von get_state()
+let view = 'open';         // open | single | ignored | Gruppen-id
+let current = null;        // Gruppe, nach der gerade gefragt wird
+let skipped = new Set();
+let backToOpen = false;    // nach "Ist das auch ...?" weiter mit der naechsten Gruppe
+let picks = new Set();     // angeklickte Gesichter (Gruppenansicht) oder Gruppen
+let running = 'scan';      // scan | copy
+let stopping = false;
+let target = '';
+let note = '';
+
+const persons = () => state.groups.filter(g => g.name).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+const unnamed = () => state.groups.filter(g => !g.name && !g.ignored);
+const open = () => unnamed().filter(g => g.photos > 1);
+const single = () => unnamed().filter(g => g.photos === 1)
+  .sort((a, b) => b.score - a.score);
+const ignored = () => state.groups.filter(g => g.ignored);
+const byId = id => state.groups.find(g => g.id === id);
+const candidates = person => unnamed().filter(g => g.guess && same(g.guess, person.name))
+  .sort((a, b) => b.score - a.score).slice(0, 40);
+
+function show(next) {
+  screen = next;
+  for (const id of ['start', 'running', 'people', 'copy', 'done']) $(id).hidden = id !== screen;
+  $('source').textContent = state && screen !== 'start' && screen !== 'running'
+    ? `${state.source.split(/[\\/]/).filter(Boolean).pop()}, ${photos(state.photos)}` : '';
+  if (state) $('source').title = state.source;
+  renderFooter();
+}
+
+function renderFooter() {
+  const named = state ? persons().length : 0;
+  $('restart').hidden = !['people', 'done'].includes(screen);
+  $('undo').hidden = screen !== 'people';
+  $('undo').disabled = !state || !state.canUndo;
+  $('stop').hidden = screen !== 'running';
+  $('stop').disabled = stopping;
+  $('back').hidden = !['copy', 'done'].includes(screen);
+  $('toCopy').hidden = screen !== 'people';
+  $('toCopy').disabled = !named;
+  $('go').hidden = screen !== 'copy';
+  $('openTarget').hidden = screen !== 'done' || !target;
+  let text = '';
+  if (screen === 'start') text = 'JPG, PNG, TIFF, WebP, HEIC';
+  if (screen === 'running') {
+    text = stopping ? 'Wird angehalten …' : running === 'scan'
+      ? 'Was bis zum Anhalten gelesen ist, kannst du verwenden.' : 'Schon kopierte Fotos bleiben im Zielordner.';
+  }
+  if (screen === 'people') {
+    text = note || (named ? `${num(state.assigned)} von ${photos(state.photos)} zugeordnet` : 'Noch wurde nichts kopiert.');
+  }
+  if (screen === 'copy') text = 'Noch wurde nichts kopiert.';
+  $('footText').textContent = text;
+}
+
+// ── Bilder erst laden, wenn sie in die Naehe des Fensters kommen ─────────────
+const images = new Map();
+let queue = [];
+let loading = false;
+const near = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    near.unobserve(e.target);
+    queue.push(e.target);
+  }
+  loadImages();
+}, { rootMargin: '400px' });
+
+function face(index, className = '') {
+  const node = el('div', { className: 'face ' + className });
+  node.dataset.index = index;
+  if (images.has(index)) node.append(el('img', { src: images.get(index), alt: '' }));
+  else near.observe(node);
+  return node;
+}
+
+async function loadImages() {
+  if (loading) return;
+  loading = true;
+  try {
+    while (queue.length) {
+      const batch = queue.splice(0, 60);
+      const got = await api().get_faces(batch.map(n => Number(n.dataset.index)));
+      for (const node of batch) {
+        const src = got[node.dataset.index];
+        if (!src) continue;
+        images.set(Number(node.dataset.index), src);
+        node.replaceChildren(el('img', { src, alt: '' }));
+      }
+    }
+  } finally {
+    loading = false;
+  }
+}
+
+// ── Personen ─────────────────────────────────────────────────────────────────
+function update(next, message = '') {
+  state = next;
+  note = message;
+  $('names').replaceChildren(...persons().map(g => el('option', { value: g.name })));
+  if (typeof view === 'number' && !byId(view)) view = 'open';
+  render();
+}
+
+function go(next) {
+  view = next;
+  note = '';
+  backToOpen = false;
+  render();
+}
+
+function render() {
+  picks.clear();
+  renderSide();
+  near.disconnect();       // alte Kacheln verschwinden gleich
+  queue = [];
+  $('side').querySelectorAll('.face:empty').forEach(n => near.observe(n));
+  const box = $('content');
+  box.replaceChildren();
+  box.scrollTop = 0;
+  if (view === 'open') renderOpen(box);
+  else if (view === 'single') renderPile(box, 'Nur auf einem Foto', single(),
+    'Hier landen Fremde im Hintergrund, aber auch bekannte Leute, die nicht sicher erkannt wurden. Klicke alle Gesichter einer Person an und gib ihr einen Namen.');
+  else if (view === 'ignored') renderPile(box, 'Ausgeblendet', ignored(), 'Diese Gesichter werden nicht mehr abgefragt.');
+  else renderGroup(box, byId(view));
+  renderBar();
+  renderFooter();
+}
+
+function renderSide() {
+  const scroll = $('side').scrollTop;
+  const nav = (key, text, n, cover) => {
+    const node = el('button', { className: 'nav', title: text, onclick: () => go(key) });
+    if (cover !== undefined) node.append(face(cover, 'avatar'));
+    node.append(el('span', { textContent: text }), el('em', { textContent: num(n) }));
+    node.setAttribute('aria-current', view === key);
+    return node;
+  };
+  const list = persons();
+  $('side').replaceChildren(nav('open', 'Noch offen', open().length),
+    nav('single', 'Nur auf einem Foto', single().length));
+  if (ignored().length) $('side').append(nav('ignored', 'Ausgeblendet', ignored().length));
+  $('side').append(el('h2', { textContent: 'Personen' }));
+  if (!list.length) $('side').append(el('p', { textContent: 'Noch niemand benannt.' }));
+  list.forEach(g => $('side').append(nav(g.id, g.name, g.photos, g.faces[0])));
+  $('side').scrollTop = scroll;
+}
+
+// Eine Gruppe nach der anderen, die groesste zuerst
+function renderOpen(box) {
+  const groups = open();
+  if (!groups.length) {
+    box.append(el('h2', { textContent: persons().length ? 'Alle Gruppen sind durch' : 'Niemand ist mehrmals zu sehen' }),
+      el('p', { textContent: !state.withFaces ? 'Auf diesen Fotos wurden keine Gesichter gefunden.'
+        : single().length ? `${count(single().length, 'Gesicht ist', 'Gesichter sind')} nur auf einem Foto. Du kannst sie noch durchsehen oder gleich kopieren.`
+        : 'Du kannst jetzt kopieren.' }));
+    if (single().length) box.append(el('div', { className: 'side-actions' }, button('Einzelne Gesichter ansehen', () => go('single'), 'plain')));
+    return;
+  }
+  if (groups.every(g => skipped.has(g.id))) skipped.clear();
+  const group = groups.find(g => g.id === current) || groups.find(g => !skipped.has(g.id));
+  current = group.id;
+
+  const guess = group.guess;
+  box.append(el('h2', { textContent: guess ? `Ist das ${guess}?` : 'Wer ist das?' }),
+    el('p', { textContent: photos(group.photos) }));
+  const row = el('div', { className: 'big' }, ...group.faces.slice(0, group.faces.length > 10 ? 9 : 10).map(i => face(i)));
+  if (group.faces.length > 10) row.append(button(`+${num(group.faces.length - 9)}`, () => go(group.id)));
+  box.append(row);
+
+  const input = el('input', { type: 'text', maxLength: 80, placeholder: guess ? 'Oder anderer Name' : 'Name' });
+  input.setAttribute('list', 'names');
+  input.setAttribute('aria-label', 'Name dieser Person');
+  const form = el('form', { className: 'namebar' });
+  if (guess) form.append(button(`Ja, das ist ${guess}`, () => name([group.id], guess), 'primary'));
+  form.append(input, el('button', { textContent: 'Übernehmen', className: guess ? '' : 'primary' }));
+  form.onsubmit = e => { e.preventDefault(); name([group.id], input.value); };
+  box.append(form);
+
+  const others = group.near.filter(n => n !== guess);
+  if (others.length) box.append(el('div', { className: 'chips' }, 'Schon benannt:', ...others.map(n => button(n, () => name([group.id], n)))));
+  box.append(el('div', { className: 'side-actions' },
+    button('Überspringen', () => { skipped.add(group.id); current = null; note = ''; render(); }, 'plain'),
+    button('Ausblenden', async () => { current = null; update(await api().ignore([group.id]), 'Ausgeblendet. Diese Person bekommt keinen Ordner.'); }, 'plain'),
+    button('Gesichter prüfen', () => go(group.id), 'plain')));
+  input.focus({ preventScroll: true });
+
+  const rest = groups.filter(g => g !== group);
+  if (!rest.length) return;
+  box.append(el('h3', { textContent: 'Danach' }), el('div', { className: 'cards' }, ...rest.map(g => {
+    const card = el('button', { className: 'card' }, face(g.faces[0]), photos(g.photos));
+    card.onclick = () => { current = g.id; note = ''; render(); };
+    return card;
+  })));
+}
+
+// Benennen; gibt es aehnliche Gruppen, gleich gesammelt nach ihnen fragen
+async function name(ids, text) {
+  text = text.trim().replace(/\s+/g, ' ');
+  if (!text) return;
+  const known = persons().some(g => same(g.name, text));
+  const next = await api().assign(ids, text);
+  const person = next.groups.find(g => g.name && same(g.name, text));
+  const from = view;
+  current = null;
+  state = next;
+  if (person && candidates(person).length) { view = person.id; backToOpen = from === 'open'; }
+  update(next, known ? `Zu ${person.name} hinzugefügt.` : `${person.name} angelegt.`);
+}
+
+function renderGroup(box, group) {
+  if (group.name) {
+    const input = el('input', { type: 'text', value: group.name, maxLength: 80 });
+    input.setAttribute('aria-label', 'Name');
+    const form = el('form', { className: 'namebar' }, input, button('Umbenennen', () => form.requestSubmit()));
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (!input.value.trim() || input.value.trim() === group.name) return;
+      update(await api().rename(group.id, input.value));
+    };
+    const similar = candidates(group);
+    box.append(el('h2', { textContent: group.name }), el('p', { textContent: photos(group.photos) }));
+    if (similar.length) box.append(ask(group, similar));
+    box.append(el('h3', { textContent: 'Zugeordnete Gesichter' }), tiles(group.faces.map(i => [i, i])));
+    box.append(el('h3', { textContent: 'Name ändern' }), form);
+  } else {
+    box.append(el('h2', { textContent: 'Gesichter prüfen' }),
+      el('p', { textContent: `${photos(group.photos)}, noch ohne Namen. Klicke an, wer nicht dazugehört.` }),
+      el('h3', { textContent: 'Gesichter' }), tiles(group.faces.map(i => [i, i])),
+      el('div', { className: 'side-actions' }, button('Zurück zur Frage', () => { current = group.id; go('open'); }, 'plain')));
+  }
+}
+
+function ask(person, similar) {
+  const chosen = new Set();
+  const single = similar.length === 1;
+  const box = el('div', { className: 'ask' },
+    el('h3', { textContent: `Ist das auch ${person.name}?` }),
+    el('p', { textContent: single ? 'Diese Gruppe sieht ähnlich aus.' : 'Klicke alle an, die dieselbe Person zeigen.' }));
+  const finish = async () => {
+    const yes = similar.filter(g => chosen.has(g.id)).map(g => g.id);
+    const no = similar.filter(g => !chosen.has(g.id)).map(g => g.id);
+    const next = await api().assign(yes, person.name, no);
+    if (backToOpen) { view = 'open'; backToOpen = false; }
+    update(next, yes.length ? `Zu ${person.name} hinzugefügt.` : '');
+  };
+  if (single) {
+    box.append(el('div', { className: 'big' }, ...similar[0].faces.slice(0, 6).map(i => face(i))),
+      el('div', { className: 'namebar' },
+        button('Ja', () => { chosen.add(similar[0].id); finish(); }, 'primary'), button('Nein', finish)));
+    return box;
+  }
+  const done = button('Keiner davon', finish);
+  const label = () => {
+    done.textContent = chosen.size ? `${num(chosen.size)} übernehmen` : 'Keiner davon';
+    done.className = chosen.size ? 'primary' : '';
+  };
+  const nodes = similar.map(g => tile(g.faces[0], g.photos, chosen, g.id, label));
+  box.append(el('div', { className: 'tiles' }, ...nodes), el('div', { className: 'namebar' }, done,
+    button('Alle auswählen', () => {
+      nodes.forEach((n, i) => { chosen.add(similar[i].id); n.setAttribute('aria-pressed', true); });
+      label();
+    }, 'plain')));
+  return box;
+}
+
+function renderPile(box, title, groups, text) {
+  if (!groups.length) { view = 'open'; renderSide(); renderOpen(box); return; }
+  box.append(el('h2', { textContent: title }), el('p', { textContent: text }),
+    el('h3', { textContent: count(groups.length, 'Gesicht', 'Gesichter') }),
+    tiles(groups.map(g => [g.faces[0], g.id, g.photos])));
+}
+
+function tiles(items) {
+  return el('div', { className: 'tiles' }, ...items.map(([index, key, n]) => tile(index, n, picks, key, renderBar)));
+}
+
+function tile(index, n, set, key, changed) {
+  const node = el('button', { type: 'button', className: 'tile', title: 'Doppelklick zeigt das ganze Foto' }, face(index));
+  if (n > 1) node.append(el('small', { textContent: photos(n) }));
+  node.setAttribute('aria-pressed', set.has(key));
+  node.setAttribute('aria-label', 'Gesicht auswählen');
+  node.onclick = () => {
+    if (!set.delete(key)) set.add(key);
+    node.setAttribute('aria-pressed', set.has(key));
+    changed();
+  };
+  node.ondblclick = () => lookAt(index);
+  return node;
+}
+
+// Aktionen fuer die angeklickten Gesichter
+function renderBar() {
+  const bar = $('bar');
+  bar.hidden = !picks.size || view === 'open';
+  if (bar.hidden) return;
+  const chosen = [...picks];
+  const inGroup = typeof view === 'number';
+  const typed = bar.querySelector('input');
+  const input = el('input', { type: 'text', placeholder: 'Name', maxLength: 80, value: typed ? typed.value : '' });
+  input.setAttribute('list', 'names');
+  input.setAttribute('aria-label', 'Name der Person');
+  const form = el('form', {}, input, el('button', { className: 'primary', textContent: inGroup ? 'Verschieben' : 'Zuordnen' }));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!input.value.trim()) { input.focus(); return; }
+    if (inGroup) update(await api().move_faces(view, chosen, input.value), 'Verschoben.');
+    else name(chosen, input.value);
+  };
+  bar.replaceChildren(el('span', { textContent: `${num(chosen.length)} ausgewählt` }));
+  if (chosen.length === 1) bar.append(button('Foto ansehen', () => lookAt(inGroup ? chosen[0] : byId(chosen[0]).faces[0]), 'plain'));
+  if (inGroup) bar.append(button('Gehört nicht dazu', async () => update(await api().move_faces(view, chosen), 'Herausgenommen.')));
+  else if (view === 'single') bar.append(button('Ausblenden', async () => update(await api().ignore(chosen), 'Ausgeblendet.')));
+  else bar.append(button('Zurückholen', async () => update(await api().ignore(chosen, false), 'Zurückgeholt.')));
+  bar.append(form);
+}
+
+async function lookAt(index) {
+  if ($('photo').open) return;
+  const result = await api().get_photo(index);
+  $('photoPath').textContent = result.path;
+  $('photoBox').replaceChildren(...(result.image ? [el('img', { src: result.image, alt: 'Ganzes Foto' })] : []));
+  if (!$('photo').open) $('photo').showModal();
+}
+
+// ── Lesen und Kopieren ───────────────────────────────────────────────────────
+function startRun(kind, title) {
+  running = kind;
+  stopping = false;
+  $('runTitle').textContent = title;
+  window._onProgress(0, 0);
+  show('running');
+}
+
+window._onProgress = (done, total) => {
+  $('progress').max = total || 1;
+  $('progress').value = done;
+  $('count').textContent = !total ? 'Wird vorbereitet …'
+    : done === total && running === 'scan' ? 'Gesichter werden gruppiert …' : `${num(done)} von ${num(total)}`;
+};
+
+window._onDone = async result => {
+  if (result.fatal || (result.kind === 'scan' && !result.total)) {
+    const box = running === 'scan' ? 'startProblem' : 'copyProblem';
+    problem(box, result.fatal ? `Abgebrochen: ${result.fatal}` : 'In diesem Ordner gibt es keine unterstützten Fotos.');
+    show(running === 'scan' ? 'start' : 'copy');
+    return;
+  }
+  if (result.kind === 'scan') {
+    images.clear();
+    skipped.clear();
+    view = 'open';
+    current = null;
+    backToOpen = false;
+    state = await api().get_state();
+    show('people');
+    update(state, result.cancelled ? 'Angehalten. Du siehst nur den gelesenen Teil.'
+      : state.unreadable.length ? `${photos(state.unreadable.length)} nicht lesbar.` : '');
+    return;
+  }
+  renderDone(result);
+  show('done');
+};
+
+function folderRow(folder) {
+  const cover = folder.cover === undefined || folder.cover === null ? el('div', { className: 'face avatar' }) : face(folder.cover, 'avatar');
+  return el('li', {}, cover, el('b', { textContent: folder.name }), el('span', { textContent: photos(folder.photos) }));
+}
+
+let covers = {};
+function renderDone(result) {
+  target = result.target;
+  const extra = result.copies - result.photos;
+  $('doneTitle').textContent = result.photos ? `${photos(result.photos)} kopiert` : 'Nichts Neues kopiert';
+  $('doneText').textContent = [
+    result.cancelled ? 'Angehalten, der Rest wurde nicht kopiert.' : '',
+    extra ? `Fotos mit mehreren Personen liegen in jedem ihrer Ordner, deshalb sind es ${num(result.copies)} Kopien.` : '',
+    result.present ? `${count(result.present, 'Kopie lag', 'Kopien lagen')} schon im Zielordner.` : '',
+    'Die Originale sind unverändert.',
+  ].filter(Boolean).join(' ');
+  $('doneFolders').replaceChildren(...result.folders.map(f => folderRow({ ...f, cover: covers[f.name] })));
+  $('doneProblems').replaceChildren();
+  if (result.errorCount) {
+    $('doneProblems').append(el('div', { className: 'problem' },
+      el('b', { textContent: `${count(result.errorCount, 'Kopie', 'Kopien')} fehlgeschlagen` }),
+      ...result.errors.map(e => el('div', { textContent: `${e.path}: ${e.reason}` }))));
+  }
+}
+
+function problem(id, text) {
+  $(id).hidden = !text;
+  $(id).textContent = text;
+}
+
+async function chooseSource() {
+  const folder = await api().select_folder();
+  if (!folder) return;
+  problem('startProblem', '');
+  startRun('scan', 'Gesichter werden gesucht');
+  if (!await api().start_scan(folder)) show('start');
+}
+
+async function renderCopy() {
+  const plan = await api().preview_copy($('rest').checked);
+  covers = Object.fromEntries(plan.folders.map(f => [f.name, f.cover]));
+  $('copyTitle').textContent = `${count(plan.folders.length, 'Ordner wird', 'Ordner werden')} angelegt`;
+  $('copyText').textContent = 'Die Fotos werden kopiert, die Originale bleiben, wo sie sind. Ein Foto mit mehreren Personen kommt in jeden ihrer Ordner.';
+  $('plan').replaceChildren(...plan.folders.map(folderRow));
+  $('restRow').hidden = !plan.rest;
+  $('restText').textContent = `Auch ${photos(plan.rest)} ohne benannte Person kopieren, in den Ordner „Nicht zugeordnet“`;
+  problem('copyProblem', '');
+}
+
+async function startCopy() {
+  const folder = await api().select_folder();
+  if (!folder) return;
+  startRun('copy', 'Fotos werden kopiert');
+  const reason = await api().start_copy(folder, $('rest').checked);
+  if (!reason) return;
+  show('copy');
+  problem('copyProblem', {
+    inside: 'Der Zielordner liegt im gelesenen Fotoordner. Wähle einen Ordner außerhalb, sonst würden die Kopien beim nächsten Mal mitgelesen.',
+    space: 'Auf dem Ziellaufwerk ist nicht genug Platz.',
+    missing: 'Der Zielordner wurde nicht gefunden.',
+  }[reason] || 'Das Kopieren konnte nicht starten.');
+}
+
+$('choose').onclick = $('restart').onclick = chooseSource;
+$('stop').onclick = () => { stopping = true; renderFooter(); api().cancel(); };
+$('undo').onclick = async () => { backToOpen = false; update(await api().undo(), 'Letzte Änderung zurückgenommen.'); };
+$('back').onclick = () => show('people');
+$('toCopy').onclick = async () => { await renderCopy(); show('copy'); };
+$('rest').onchange = renderCopy;
+$('go').onclick = startCopy;
+$('openTarget').onclick = () => api().open_folder(target);
+$('photoClose').onclick = () => $('photo').close();
+show('start');
+</script>
+</body>
+</html>

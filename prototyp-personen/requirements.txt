@@ -1,0 +1,5 @@
+pywebview>=4.0
+pillow>=10.0
+pillow-heif>=0.10
+numpy>=1.24
+opencv-python-headless>=4.11
