@@ -98,8 +98,8 @@ def test_copy_puts_shared_photo_in_both_folders(api, tmp_path):
     before = {p: os.stat(p).st_mtime_ns for p in api._photos}
     result = api._copy(api._plan(True), str(target))
     assert (result['photos'], result['copies']) == (4, 5) and not result['errorCount']
-    assert {d.name: sorted(f.name for f in d.iterdir()) for d in target.iterdir()} == {
-        'Anna': ['a.jpg', 'c.jpg'], 'Ben': ['b.jpg', 'c.jpg'], 'Nicht zugeordnet': ['d.jpg']}
+    assert {d.name: sorted(f.name for f in d.iterdir()) for d in (target / 'Ohne Datum').iterdir()} == {
+        'Anna': ['a.jpg', 'c.jpg'], 'Ben': ['b.jpg', 'c.jpg'], 'Ohne Person': ['d.jpg']}
     assert {p: os.stat(p).st_mtime_ns for p in api._photos} == before
     again = api._copy(api._plan(True), str(target))
     assert (again['copies'], again['present']) == (0, 5)
@@ -137,11 +137,12 @@ def test_folder_name(name, expected):
 def test_shared_folder_takes_photos_with_several_people(api):
     api.assign([api._groups[0]['id']], 'Anna')
     api.assign([api._groups[1]['id']], 'Ben')
-    names = {n: [os.path.basename(p) for p in photos] for n, photos in api._plan(False, True).items()}
+    names = {os.path.basename(n): [os.path.basename(p) for p in photos] for n, photos in api._plan(False, True).items()}
     assert names == {'Anna': ['a.jpg'], 'Ben': ['b.jpg'], 'Mehrere Personen': ['c.jpg']}
     preview = api.preview_copy(False)
-    assert (preview['photos'], preview['copies'], preview['several']) == (3, 4, 1)
-    assert sorted(preview['examples'][0]['names']) == ['Anna', 'Ben']
+    assert (preview['photos'], preview['copies']) == (3, 4)
+    state = api.get_state()
+    assert (state['several'], state['rest'], state['noFace']) == ([2], [3], 1)
 
 
 def long_vec(*values):
@@ -184,3 +185,117 @@ def test_closing_asks_only_when_something_would_be_lost(api, tmp_path):
     assert not api.on_closing()
     api._copy(api._plan(False), str(tmp_path))
     assert api.on_closing()
+
+
+def test_merge_keeps_the_name_and_unname_drops_the_folder(api):
+    first, second = (g['id'] for g in api._groups)
+    api.assign([first], 'Anna')
+    state = api.merge(first, second)
+    assert [(g['id'], g['name'], g['faces']) for g in state['groups']] == [(second, 'Anna', [0, 1, 2, 3])]
+    assert api.unname(second)['groups'][0]['name'] == '' and not api._plan(False)
+    assert api.undo()['groups'][0]['name'] == 'Anna'
+
+
+def test_switched_off_subfolder_is_neither_shown_nor_copied(api):
+    inner = os.path.join(api._source, 'Reise', 'Tag 1', 'e.jpg')
+    os.makedirs(os.path.dirname(inner))
+    with open(inner, 'w') as f:
+        f.write('e')
+    api._photos.append(inner)
+    api._faces.append({'photo': inner, 'feature': vec(1), 'size': 40, 'image': ''})
+    api._groups[0]['faces'].append(4)
+    api.assign([api._groups[0]['id']], 'Anna')
+    assert api.get_state()['dirs'] == [{'name': '', 'photos': 4, 'on': True},
+                                       {'name': 'Reise', 'photos': 1, 'on': True}]
+    state = api.set_dir('Reise', False)
+    assert (state['photos'], state['groups'][0]['pics']) == (4, [0, 2])
+    assert inner not in sum(api._plan(True).values(), [])
+    state = api.set_dir('', False)
+    assert (state['photos'], state['groups']) == (0, [])
+    assert api.set_dir('Reise', True)['groups'][0]['pics'] == [4]
+
+
+def test_default_target_is_created_next_to_the_source(api):
+    target = api.default_target()
+    assert target == api._source + ' (sortiert)' and not os.path.exists(target)
+    assert api.check_target(target) == ''
+    assert api.check_target(os.path.join(target, 'zu', 'tief')) == 'missing'
+    api.assign([api._groups[0]['id']], 'Anna')
+    assert api._copy(api._plan(False), target)['photos'] == 2
+    assert sorted(os.listdir(os.path.join(target, 'Ohne Datum', 'Anna'))) == ['a.jpg', 'c.jpg']
+
+
+def photo_with_exif(path, **tags):
+    exif = pp.Image.Exif()
+    for tag, value in tags.items():
+        if tag == 'edited':
+            exif[306] = value
+        else:
+            exif.get_ifd(0x8769)[{'original': 36867, 'digitized': 36868}[tag]] = value
+    pp.Image.new('RGB', (8, 8)).save(path, exif=exif)
+    return str(path)
+
+
+@pytest.mark.parametrize('name, tags, expected', [
+    ('IMG_20200101_1.jpg', {'original': '2026:07:12 10:30:00', 'edited': '2024:01:01 00:00:00'}, (2026, 7)),
+    ('a.jpg', {'digitized': '2025:12:24 18:00:00'}, (2025, 12)),
+    ('IMG-20260614-WA0003.jpg', {'edited': '2026:09:01 00:00:00'}, (2026, 6)),
+    ('b.jpg', {'edited': '2026:09:01 00:00:00'}, (2026, 9)),
+    ('WhatsApp Bild 2026-06-14 um 10.11.12.jpg', {}, (2026, 6)),
+    ('Screenshot_20260614103055.jpg', {}, (2026, 6)),
+    ('Feier 03.05.2024.jpg', {}, (2024, 5)),
+    ('c.jpg', {'original': '0000:00:00 00:00:00'}, None),
+    ('DSC_4126.jpg', {}, None), ('20261399.jpg', {}, None), ('120260614.jpg', {}, None),
+    ('2026061410.jpg', {}, None), ('IMG_20990101.jpg', {}, None)])
+def test_taken_on(tmp_path, name, tags, expected):
+    date = pp.taken_on(photo_with_exif(tmp_path / name, **tags))
+    assert (date and (date.year, date.month)) == expected
+
+
+def test_copy_sorts_by_year_month_and_person(api, tmp_path):
+    for path, date in zip(api._photos, (pp.datetime(2026, 7, 1), pp.datetime(2025, 12, 24),
+                                        pp.datetime(2026, 7, 9), None)):
+        api._dates[path] = date
+    july, december = os.path.join('2026', '07'), os.path.join('2025', '12')
+    assert list(api._plan(True)) == [december, july, 'Ohne Datum']      # noch kein Name
+    api.assign([api._groups[0]['id']], 'Anna')
+    api.assign([api._groups[1]['id']], 'Ben')
+    assert list(api._plan(True)) == [
+        os.path.join(december, 'Ben'), os.path.join(july, 'Anna'), os.path.join(july, 'Ben'),
+        os.path.join('Ohne Datum', 'Ohne Person')]
+    preview = api.preview_copy(True, True)
+    assert [(m['year'], m['month'], m['pics'], [f['name'] for f in m['folders']])
+            for m in preview['months']] == [
+        ('2025', '12', [1], ['Ben']),
+        ('2026', '07', [0, 2], ['Anna', 'Mehrere Personen']),
+        ('', 'Ohne Datum', [3], ['Ohne Person'])]
+    target = tmp_path / 'ziel'
+    target.mkdir()
+    assert api._copy(api._plan(True, True), str(target))['photos'] == 4
+    assert (target / '2026' / '07' / 'Mehrere Personen' / 'c.jpg').exists()
+    assert api.get_state()['undated'] == [3]
+
+
+def test_identical_files_are_copied_once(api, tmp_path):
+    source = api._source
+    original, copy = api._photos[0], os.path.join(source, 'a - Kopie.jpg')
+    inner = os.path.join(source, 'Reise', 'a.jpg')
+    os.makedirs(os.path.dirname(inner))
+    for path in (copy, inner):
+        with open(path, 'w') as f:
+            f.write('a' * 10)
+    api._photos += [copy, inner]
+    for path in (copy, inner):
+        api._faces.append({'photo': path, 'feature': vec(1), 'size': 50, 'image': ''})
+        api._groups[0]['faces'].append(len(api._faces) - 1)
+    # b hat dieselbe Groesse, aber anderen Inhalt und zaehlt deshalb mit
+    api._same = pp.identical(api._photos)
+    api._find_dupes()
+    api.assign([api._groups[0]['id']], 'Anna')
+    state = api.get_state()
+    assert (state['photos'], state['duplicates']) == (4, [4, 5])
+    assert api._plan(False) == {os.path.join('Ohne Datum', 'Anna'): sorted([original, api._photos[2]])}
+    # Ordner mit dem behaltenen Exemplar abgewaehlt: das andere zaehlt
+    state = api.set_dir('', False)
+    assert (state['photos'], state['duplicates']) == (1, [])
+    assert api._plan(False) == {os.path.join('Ohne Datum', 'Anna'): [inner]}

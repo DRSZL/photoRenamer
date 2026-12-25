@@ -1,870 +1,500 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Fotos nach Personen (Prototyp)</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fotos nach Personen</title>
 <style>
-  /* Farben, Schrift und Aufbau wie in der ui.html des PhotoRenamers. */
-  :root {
-    color-scheme: light dark;
-    --bg: #ffffff; --panel: #f3f3f1; --hover: #e9e9e6; --line: #d6d6d1;
-    --text: #18181b; --muted: #5b5b63;
-    --accent: #2563d6; --accent-hover: #1d50b0; --on-accent: #ffffff; --link: #1f57c0;
-    --warn: #734d00; --warn-bg: #fff2cc;
-    --error: #a3271a; --error-bg: #ffe8e4;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #151517; --panel: #1f1f23; --hover: #2a2a30; --line: #37373e;
-      --text: #f0f0f3; --muted: #aeaeb9;
-      --accent: #2f6bdc; --accent-hover: #2558ba; --link: #8ab2ff;
-      --warn: #ffcb57; --warn-bg: #33290f;
-      --error: #ff9d8f; --error-bg: #3b1e1a;
-    }
-  }
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#101113);--field:light-dark(#f1f2f4,#1c1e21);--press:light-dark(#e4e6ea,#292c31);
+--ink:light-dark(#111214,#f3f4f6);--dim:light-dark(#5c6068,#a3a8b1);--line:light-dark(#dcdee3,#33363c);
+--go:light-dark(#0a5cff,#86b2ff);--on-go:light-dark(#fff,#07193d);--ease:cubic-bezier(.2,.8,.2,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI Variable Text","Segoe UI",-apple-system,"SF Pro Text",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+h1,h2,p{margin:0}
+h1,h2,.who{font-family:"Segoe UI Variable Display","Segoe UI",-apple-system,"SF Pro Display",system-ui,sans-serif}
+h1{font-size:44px;font-weight:650;line-height:1.08;letter-spacing:-.022em;text-wrap:balance}
+h2{font-size:24px;font-weight:650;line-height:1.2;letter-spacing:-.012em}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--go);outline-offset:3px}
+img{display:block;-webkit-user-drag:none}
+[hidden]{display:none!important}
+.dim{color:var(--dim)}
+.btn{min-height:44px;padding:0 20px;border-radius:22px;background:var(--field);font-weight:600;white-space:nowrap;transition:background .15s,transform .15s}
+.btn:hover{background:var(--press)}.btn:active{transform:scale(.97)}
+.btn.go{background:var(--go);color:var(--on-go)}.btn.go:hover{filter:brightness(1.08)}
+.btn:disabled{background:var(--field);color:var(--dim);cursor:default;filter:none;transform:none}
 
-  * { margin: 0; padding: 0; box-sizing: border-box; min-width: 0; }
-  html, body { height: 100%; }
-  body {
-    background: var(--bg); color: var(--text);
-    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; user-select: none;
-  }
-  [hidden] { display: none !important; }
-  button, input { font: inherit; color: inherit; }
-  button {
-    min-height: 40px; padding: 0 16px; font-weight: 600; cursor: pointer;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
-  }
-  button:hover:not(:disabled) { background: var(--hover); }
-  button:disabled { color: var(--muted); cursor: default; }
-  .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  .primary:hover:not(:disabled) { background: var(--accent-hover); }
-  .primary:disabled { background: var(--panel); border-color: var(--line); }
-  .plain { background: none; border-color: transparent; color: var(--link); padding: 0 10px; }
-  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-  input[type=text] { height: 40px; padding: 0 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; user-select: text; }
-  input[type=text]::placeholder { color: var(--muted); opacity: 1; }
-  input[type=checkbox], input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+/* Der Weg der Fotos: Von, Linie, Nach. Immer da, die Linie ist der Fortschritt. */
+#route{flex:none;display:grid;grid-template-columns:minmax(0,1fr) clamp(40px,7vw,110px) minmax(0,1fr) auto;align-items:center;padding:16px 28px;z-index:2}
+.end{display:flex;align-items:center;gap:14px;width:100%;height:68px;padding:0 18px 0 14px;border-radius:20px;background:var(--field);text-align:left;transition:background .15s}
+.end:hover{background:var(--press)}
+.end svg{flex:none;width:40px;height:40px}
+.end span{flex:1}
+.end b,.end em{display:block;font-style:normal;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.end b{font-weight:650;line-height:1.3}.end em{font-size:14px;color:var(--dim)}
+.end b u{text-decoration:none;font-weight:400;color:var(--dim);margin-right:.35em}
+.end>i{flex:none;font-style:normal;font-size:14px;color:var(--dim)}
+#line{position:relative;height:68px}
+#line::before,#line i{content:"";position:absolute;left:10px;top:33px;height:3px;border-radius:2px;background:var(--line);width:calc(100% - 20px)}
+#line i{background:var(--go);transform-origin:left;transform:scaleX(0);transition:transform .3s linear}
+#line svg{position:absolute;right:5px;top:26px;width:12px;height:17px;fill:none;stroke:var(--line);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#line.full svg{stroke:var(--go)}
+#line img{position:absolute;top:16px;left:-10px;width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 3px var(--bg);animation:fly .9s cubic-bezier(.45,0,.4,1) forwards}
+@keyframes fly{0%{transform:scale(.3);opacity:0}18%{transform:translateX(8px) scale(1);opacity:1}82%{opacity:1}100%{transform:translateX(calc(var(--w) - 14px)) scale(.3);opacity:0}}
+#act{margin-left:20px;height:68px;min-width:190px;padding:0 26px;border-radius:20px;font-size:18px}
 
-  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; min-height: 60px; }
-  body > header { border-bottom: 1px solid var(--line); }
-  body > footer { border-top: 1px solid var(--line); }
-  header h1 { font-size: 16px; font-weight: 600; flex: none; }
-  #source { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #footText { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-  footer .actions { flex: none; }
-  .actions { display: flex; gap: 8px; flex: none; }
-  main { min-height: 0; }
-  main > section { height: 100%; }
+#page{flex:1;overflow:hidden auto;scrollbar-gutter:stable;padding:36px 28px 60px}
+#page>*{max-width:1320px;margin-inline:auto}
+.intro{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:end;margin-bottom:34px}
+.intro>div:first-child{flex:1 1 340px}.intro p{margin-top:8px;font-size:18px;color:var(--dim);max-width:62ch;overflow-wrap:anywhere}
 
-  /* Start, Fortschritt, Kopieren, Ergebnis */
-  .page { overflow-y: auto; padding: clamp(24px, 6vh, 52px) clamp(24px, 7vw, 72px); }
-  .page > * { max-width: 760px; }
-  .page h2 { font-size: 26px; line-height: 1.2; font-weight: 600; margin-bottom: 8px; }
-  .page p { color: var(--muted); max-width: 62ch; margin-bottom: 8px; }
-  .page > .primary { margin-top: 12px; }
-  progress { display: block; width: 100%; height: 10px; margin: 18px 0 10px; accent-color: var(--accent); }
-  .problem { background: var(--error-bg); border-radius: 6px; padding: 12px 16px; margin-top: 14px; overflow-wrap: anywhere; user-select: text; }
-  .problem b { color: var(--error); font-weight: 600; }
-  .folders { list-style: none; margin: 16px 0; border-bottom: 1px solid var(--line); }
-  .folders li { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 0; border-top: 1px solid var(--line); }
-  .folders b { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
-  .folders span { color: var(--muted); flex: none; }
-  .check { display: flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; }
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:34px 22px}
+.tile{position:relative;text-align:center;transition:opacity .3s;animation:pop .5s var(--ease) backwards}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+.ring{position:relative;display:block;width:min(100%,148px);aspect-ratio:1;margin:0 auto 12px;border-radius:50%;padding:7px;transition:transform .35s var(--ease)}
+.ring:hover{transform:scale(1.045)}
+.ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--field)}
+.ring img,.tick{pointer-events:none}
+.ring::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--go) calc(var(--p,0)*1%),var(--line) 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3.5px));mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3.5px));opacity:0;transform:scale(.94);transition:opacity .25s,transform .4s var(--ease)}
+.named .ring::before{--p:100;opacity:1;transform:none}
+.copying .named .ring::before{--p:var(--done,0)}
+.over .ring{transform:scale(1.12)}.over .ring::before{--p:100;opacity:1}
+.tile.lift{opacity:.4}
+.bump .ring{animation:bump .5s var(--ease)}@keyframes bump{40%{transform:scale(1.13)}}
+.tick{position:absolute;right:6px;bottom:8px;width:32px;height:32px;border-radius:50%;background:var(--go);box-shadow:0 0 0 4px var(--bg);display:none;place-items:center;animation:pop .4s var(--ease)}
+.tick svg{width:16px;height:16px;fill:none;stroke:var(--on-go);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.finished .named .tick{display:grid}
+.tile input{width:100%;height:40px;border:0;border-radius:12px;background:none;text-align:center;font-size:18px;font-weight:650;text-overflow:ellipsis}
+.tile input::placeholder{color:var(--dim);font-weight:500;opacity:1}
+.tile:not(.named) input,.tile input:hover{background:var(--field)}
+.tile input:focus{outline:0;background:var(--field);box-shadow:0 0 0 2px var(--go)}
+input::selection{background:color-mix(in srgb,var(--go) 35%,transparent)}
+.tile small{display:block;font-size:14px;color:var(--dim);line-height:24px}
+.tile .x{position:absolute;top:0;right:calc(50% - 74px);width:32px;height:32px;border-radius:50%;background:var(--bg);box-shadow:0 1px 6px #0003;opacity:0;transition:opacity .15s;font-size:19px;line-height:1}
+.tile:not(.named):hover .x,.x:focus-visible{opacity:1}
+.guess{font-size:15px;line-height:1.3}
+.guess b{display:block;padding:4px 0 8px;overflow-wrap:anywhere}
+.guess .btn{min-height:36px;padding:0 16px;margin:0 2px;font-size:15px}
+.more{display:block;margin:34px auto 0}
 
-  /* Personen: links die Liste, rechts die Arbeit */
-  #people { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: clamp(210px, 25%, 290px) minmax(0, 1fr); }
-  #side { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 6px; }
-  #side h2 { font-size: 13px; font-weight: 600; color: var(--muted); padding: 16px 8px 6px; }
-  #side p { color: var(--muted); padding: 0 8px; }
-  .nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: none; border: 0; font-weight: 400; text-align: left; }
-  .nav[aria-current=true] { background: var(--hover); font-weight: 600; }
-  .nav span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nav em { font-style: normal; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .avatar { width: 40px; height: 40px; flex: none; border-radius: 4px; }
+.part{margin-top:56px;border-top:1px solid var(--line);padding-top:28px}
+.part>header{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;margin-bottom:18px}
+.part>header>div:first-child{flex:1 1 300px}
+.strip{display:flex;gap:8px;overflow:hidden;height:118px;border-radius:14px}
+.ph{position:relative;display:block;overflow:hidden;border-radius:12px;background:var(--field)}
+.strip .ph{flex:none;height:118px}
+.ph img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s,transform .5s var(--ease)}.ph img[src]{opacity:1}
+.ph:hover img{transform:scale(1.03)}
+.seg{display:flex;padding:4px;border-radius:22px;background:var(--field)}
+.seg button{min-height:36px;padding:0 16px;border-radius:18px;font-weight:600;color:var(--dim)}
+.seg [aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 4px #0002}
+.sw{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;font-weight:600}
+.sw span{flex:1}.sw small{display:block;font-size:14px;font-weight:400;color:var(--dim)}
+.sw input{appearance:none;-webkit-appearance:none;flex:none;margin:0;width:48px;height:28px;border-radius:14px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}
+.sw input::after{content:"";position:absolute;inset:3px auto 3px 3px;width:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .25s var(--ease)}
+.sw input:checked{background:var(--go)}.sw input:checked::after{transform:translateX(20px)}
 
-  #work { display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
-  #content { overflow-y: auto; padding: 20px 22px 26px; }
-  #content h2 { font-size: 22px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
-  #content h3 { font-size: 15px; font-weight: 600; margin: 30px 0 10px; }
-  #content p { color: var(--muted); max-width: 68ch; }
-  .face { aspect-ratio: 1; background: var(--panel); overflow: hidden; }
-  .face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Jahre und Monate */
+.year{font-size:34px;font-weight:650;letter-spacing:-.02em;margin:44px 0 16px;line-height:1.1}.year:first-child{margin-top:0}
+.months{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
+.month{background:var(--field);border-radius:22px;padding:10px 10px 14px;align-self:start}
+.pics{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:75px 75px;gap:4px;border-radius:14px;overflow:hidden}
+.pics img{object-position:50% 30%}.pics .ph{border-radius:0;width:100%;height:100%;background:var(--press)}.pics .ph:first-child{grid-row:1/3}.pics .ph:only-child{grid-column:1/3}.pics .ph:nth-child(2):last-child{grid-row:1/3}
+.month h3{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:14px 8px 6px;font-size:20px;font-weight:650;letter-spacing:-.01em}.month h3 span{font-size:14px;font-weight:400;letter-spacing:0;color:var(--dim)}
+.month>p{margin:0 8px 6px;font-size:14px;color:var(--dim)}
+.month .row{margin:0 8px;min-height:42px}
+#toBox .sub{margin-left:14px}#toBox .sub .row{min-height:38px}#toBox .y{font-weight:650;font-size:18px;margin-top:10px}#toBox .m{margin:8px 0 2px 14px;font-weight:600}#toBox .m+.sub{margin-left:28px}
 
-  .big { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 16px; }
-  .big .face { width: 124px; border-radius: 6px; }
-  .big button { width: 124px; height: 124px; padding: 0; color: var(--link); }
-  .namebar { display: flex; flex-wrap: wrap; gap: 8px; }
-  .namebar input { flex: 1; max-width: 330px; min-width: 180px; }
-  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); }
-  .chips button { min-height: 34px; padding: 0 13px; color: var(--text); font-weight: 400; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .big .face { cursor: zoom-in; }
-  kbd { font: inherit; font-size: 12px; color: var(--muted); margin-left: 7px; }
-  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
-  .remember { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-top: 22px; cursor: pointer; }
-  .remember small { grid-column: 2; font-size: 13px; color: var(--muted); }
-  #side .remember { margin: 18px 8px 8px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .shared { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 10px; margin: 18px 0; }
-  .shared h3 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
-  .shots { display: flex; gap: 10px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; }
-  .shots figure { flex: none; width: 168px; }
-  .shots .shot { height: 112px; background: var(--panel); border-radius: 6px; overflow: hidden; }
-  .shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .shots figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .icon { display: grid; place-items: center; color: var(--muted); }
-  .icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
-  .side-actions { display: flex; flex-wrap: wrap; margin: 8px 0 0 -10px; }
+/* Eine Person */
+.hero{display:flex;gap:28px;align-items:center;margin-bottom:28px}
+.hero .ring{flex:none;width:148px;margin:0;cursor:default}.hero .ring:hover{transform:none}
+.hero .t{flex:1}
+.who{width:100%;border:0;border-radius:14px;background:none;font-size:44px;font-weight:650;letter-spacing:-.022em;line-height:1.1;padding:4px 12px;margin-left:-12px;height:62px;text-overflow:ellipsis}
+.who::placeholder{color:var(--dim);opacity:1}.who:hover{background:var(--field)}.who:focus{outline:0;background:var(--field);box-shadow:0 0 0 2px var(--go)}
+.hero p{font-size:18px;color:var(--dim);margin-top:4px}
+.hero nav{display:flex;gap:8px;align-self:start}
+.wall{display:flex;flex-wrap:wrap;gap:8px}
+.wall::after{content:"";flex:1e9 1 0}
+.wall .cell{position:relative;flex:var(--r) 1 calc(var(--r)*210px);max-width:calc(var(--r)*320px);aspect-ratio:var(--r)}
+.wall .ph{width:100%;height:100%}
+.cell .no{position:absolute;right:8px;bottom:8px;max-width:calc(100% - 16px);min-height:36px;padding:0 14px;font-size:14px;background:var(--bg);opacity:0;overflow:hidden;text-overflow:ellipsis}
+.cell:hover .no,.no:focus-visible{opacity:1}
 
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
-  .card { min-height: 0; padding: 0; background: none; border: 0; text-align: left; font-weight: 400; color: var(--muted); }
-  .card:hover:not(:disabled) { background: none; }
-  .card:hover .face { opacity: .85; }
-  .card .face { border-radius: 6px; margin-bottom: 4px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
-  .tile { position: relative; min-height: 0; padding: 0; border: 0; border-radius: 6px; overflow: hidden; }
-  .tile[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 1px; }
-  .tile[aria-pressed=true]::after { content: '✓'; position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); line-height: 24px; }
-  .tile small { position: absolute; left: 5px; bottom: 5px; padding: 0 6px; border-radius: 4px; background: var(--bg); color: var(--text); font-size: 12px; font-weight: 400; }
-  .ask { background: var(--panel); border-radius: 8px; padding: 16px 18px 18px; margin: 18px 0 0; }
-  #content .ask h3 { margin: 0; font-size: 17px; }
-  .ask .tiles { margin: 12px 0 14px; }
+/* Start und Lesen */
+#start{min-height:100%;display:grid;align-content:center;justify-items:center;text-align:center;gap:22px}
+#start h1{font-size:clamp(38px,5.4vw,64px);max-width:15ch}
+#start p{font-size:19px;color:var(--dim);max-width:46ch}
+#start .btn{min-height:60px;padding:0 36px;border-radius:30px;font-size:19px}
+.crowd{display:flex;justify-content:center;margin-bottom:14px}
+.crowd svg{width:clamp(72px,13vw,150px);height:auto;margin:0 -9px;border-radius:50%;box-shadow:0 0 0 6px var(--bg);animation:pop .7s var(--ease) backwards}
+.found{display:flex;flex-wrap:wrap;gap:14px}
+.found img{width:92px;height:92px;border-radius:50%;animation:pop .5s var(--ease)}
 
-  #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 22px; border-top: 1px solid var(--line); background: var(--panel); }
-  #bar > span { margin-right: auto; font-weight: 600; }
-  #bar form { display: flex; gap: 8px; }
-  #bar input { width: 170px; }
+/* Aufklappfelder und Dialoge */
+[popover]{margin:0;inset:auto;border:0;padding:22px;width:min(420px,calc(100vw - 32px));max-height:calc(100vh - 130px);overflow:auto;border-radius:24px;background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 18px 60px #0000003d}
+[popover]:popover-open{animation:drop .22s var(--ease)}@keyframes drop{from{transform:translateY(-10px);opacity:0}}
+[popover] .path{font-weight:600;overflow-wrap:anywhere;margin-bottom:14px;user-select:text;-webkit-user-select:text}
+[popover] .btn{width:100%;margin-top:14px}
+.row{display:flex;gap:12px;align-items:center;min-height:44px}
+.row img,.row svg{flex:none;width:34px;height:34px;border-radius:50%}
+.row b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row input{appearance:auto;width:20px;height:20px;margin:0 7px;accent-color:var(--go)}label.row{cursor:pointer}
+[popover] hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+dialog{border:0;border-radius:28px;padding:30px;width:min(460px,calc(100vw - 32px));height:fit-content;background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 24px 80px #0005}
+dialog::backdrop{background:#0007}
+dialog p{margin:10px 0 24px;color:var(--dim);overflow-wrap:anywhere;max-height:40vh;overflow:auto}dialog nav{display:flex;justify-content:end;flex-wrap:wrap;gap:10px}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9;display:flex;gap:18px;align-items:center;max-width:calc(100vw - 32px);padding:6px 8px 6px 22px;min-height:52px;border-radius:26px;background:light-dark(#1b1d20,#f0f1f3);color:light-dark(#fff,#111214);font-weight:600;animation:rise .3s var(--ease)}
+@keyframes rise{from{transform:translate(-50%,24px);opacity:0}}
+#toast button{min-height:40px;padding:0 16px;border-radius:20px;color:light-dark(#9cc0ff,#0a5cff)}
+#toast button:hover{background:light-dark(#ffffff1f,#0000000f)}
 
-  dialog { margin: auto; width: min(980px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
-  dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  dialog::backdrop { background: rgb(0 0 0 / .5); }
-  dialog[open]#photo { grid-template-rows: auto minmax(0, 1fr) auto; }
-  #photoBox { padding: 0 18px; min-height: 0; overflow: hidden; }
-  #photoBox div { position: relative; margin: 0 auto; }
-  #photoBox img { display: block; width: 100%; height: 100%; }
-  #photoBox i { position: absolute; border: 3px solid #fff; outline: 2px solid var(--accent); border-radius: 6px; }
-  #photoText { overflow-wrap: anywhere; }
-  #photo .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; }
-  #confirm { width: min(480px, calc(100vw - 48px)); height: fit-content; padding: 22px 24px; }
-  dialog[open]#confirm { display: block; }
-  #confirm h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
-  #confirm p { color: var(--muted); }
-  #confirm .actions { justify-content: flex-end; margin-top: 20px; }
-  #photoPath { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+/* Foto gross */
+#view{position:fixed;inset:0;z-index:8;background:#0b0c0e;color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#view header,#view footer{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 20px}
+#view .btn{background:#ffffff24;color:#fff}#view .btn:hover{background:#ffffff3d}
+#vpath{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage{display:grid;place-items:center;overflow:hidden;container-type:size}
+#frame{position:relative;width:min(100cqw,100cqh*var(--r));aspect-ratio:var(--r);background-size:cover;border-radius:6px}
+#frame>img{width:100%;height:100%;border-radius:6px}
+.mark{position:absolute;border:2px solid #ffffffb8;border-radius:16px;box-shadow:0 0 0 1px #0005}
+.mark input{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:148px;height:38px;border:0;border-radius:19px;background:#fff;color:#111214;text-align:center;font-weight:650;box-shadow:0 2px 12px #0006}
+.mark input::placeholder{color:#5c6068;font-weight:500;opacity:1}.mark input:focus{outline:3px solid #86b2ff}
+.mark.low input{top:auto;bottom:8px}
+
+@media(max-width:900px){#act{min-width:0;margin-left:12px;padding:0 18px;font-size:16px}.end>i{display:none}h1{font-size:34px}.who{font-size:34px}.hero .ring{width:112px}}
+@media(max-width:640px){#route{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);padding:12px 14px}.end{height:60px;padding:0 10px;gap:8px}.end svg{width:28px;height:28px}.end em{font-size:13px}.end b{font-size:15px}#line,#act{height:60px}#line{margin-top:-8px}#line::before,#line i{left:4px;width:calc(100% - 8px)}#line svg{right:2px}
+#act{grid-column:1/4;margin:10px 0 0;height:54px}#page{padding:22px 16px 40px}.people{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:26px 12px}.tile .x{right:0;opacity:1;box-shadow:0 0 0 1px var(--line)}.named .x{display:none}.hero{flex-wrap:wrap;gap:14px}.hero nav{order:-1;width:100%}.hero .ring{width:84px}.intro p{font-size:16px}.cell .no{opacity:1}.wall .cell{flex-basis:calc(var(--r)*130px)}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+::view-transition-group(hero){animation-duration:.38s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.2s}
 </style>
 </head>
 <body>
-<header><h1>Fotos nach Personen</h1><span id="source"></span></header>
-
-<main>
-  <section id="start" class="page">
-    <h2>Wessen Fotos willst du sortieren?</h2>
-    <p>Wähle einen Fotoordner, Unterordner zählen mit. Du sagst, wer wer ist, und bekommst für jede Person einen Ordner mit Kopien.</p>
-    <p>Die Originale werden nur gelesen, und nichts verlässt diesen Rechner.</p>
-    <button id="choose" class="primary">Ordner wählen</button>
-    <div id="startRemember"></div>
-    <div id="startProblem" class="problem" role="alert" hidden></div>
-  </section>
-
-  <section id="running" class="page" hidden>
-    <h2 id="runTitle"></h2>
-    <progress id="progress" max="1" value="0"></progress>
-    <p id="count" role="status"></p>
-  </section>
-
-  <section id="people" hidden>
-    <nav id="side" aria-label="Personen"></nav>
-    <div id="work"><div id="content"></div><div id="bar" hidden></div></div>
-  </section>
-
-  <section id="copy" class="page" hidden>
-    <h2 id="copyTitle"></h2>
-    <p>Die Fotos werden kopiert, die Originale bleiben, wo sie sind.</p>
-    <div id="shared" class="shared" hidden>
-      <h3 id="sharedTitle"></h3>
-      <div id="shots" class="shots"></div>
-      <label class="check"><input type="radio" name="shared" id="each" checked>In den Ordner jeder Person kopieren</label>
-      <label class="check"><input type="radio" name="shared" id="together">Nur einmal kopieren, in den Ordner „Mehrere Personen“</label>
-    </div>
-    <ul id="plan" class="folders"></ul>
-    <label class="check" id="restRow"><input type="checkbox" id="rest"><span id="restText"></span></label>
-    <div id="copyProblem" class="problem" role="alert" hidden></div>
-  </section>
-
-  <section id="done" class="page" hidden>
-    <h2 id="doneTitle"></h2>
-    <p id="doneText"></p>
-    <ul id="doneFolders" class="folders"></ul>
-    <div id="doneProblems"></div>
-    <div id="doneRemember"></div>
-  </section>
-</main>
-
-<footer>
-  <span id="footText" role="status"></span>
-  <div class="actions">
-    <button id="restart" class="plain">Anderer Ordner</button>
-    <button id="undo">Rückgängig</button>
-    <button id="stop">Anhalten</button>
-    <button id="back">Zurück zu den Personen</button>
-    <button id="toCopy" class="primary">Weiter zum Kopieren</button>
-    <button id="change">Ziel ändern</button>
-    <button id="go" class="primary"></button>
-    <button id="openTarget" class="primary">Ordner öffnen</button>
-  </div>
-</footer>
-
-<dialog id="photo" aria-label="Ganzes Foto">
-  <header><span id="photoText"></span><button id="photoClose">Schließen</button></header>
-  <div id="photoBox"></div>
-  <div class="bar"><span id="photoPath"></span><span class="actions"><button id="photoPrev">Vorheriges</button><button id="photoNext">Nächstes</button></span></div>
-</dialog>
-<dialog id="confirm" aria-labelledby="confirmTitle">
-  <h2 id="confirmTitle"></h2><p id="confirmText"></p>
-  <div class="actions"><button id="confirmNo"></button><button id="confirmYes" class="primary"></button></div>
-</dialog>
-<datalist id="names"></datalist>
-
+<header id="route" hidden>
+  <button class="end" id="from" popovertarget="fromBox"></button>
+  <div id="line"><i></i><svg viewBox="0 0 12 17" aria-hidden="true"><path d="M3 2l6.5 6.5L3 15"/></svg></div>
+  <button class="end" id="to" popovertarget="toBox"></button>
+  <button class="btn go" id="act"></button>
+</header>
+<main id="page"></main>
+<div id="fromBox" popover></div>
+<div id="toBox" popover></div>
+<div id="toast" role="status" hidden></div>
+<section id="view" hidden>
+  <header><span id="vpath"></span><button class="btn" id="vclose">Schließen</button></header>
+  <div id="stage"><div id="frame"></div></div>
+  <footer><button class="btn" id="vprev">Zurück</button><span id="vpos"></span><button class="btn" id="vnext">Weiter</button></footer>
+</section>
+<dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><nav id="askNav"></nav></dialog>
 <script>
-const $ = id => document.getElementById(id);
-const api = () => window.pywebview.api;
-const num = n => n.toLocaleString('de');
-const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
-const photos = n => count(n, 'Foto', 'Fotos');
-const same = (a, b) => a.toLocaleLowerCase('de') === b.toLocaleLowerCase('de');
+{
+const $ = id => document.getElementById(id), api = () => window.pywebview.api;
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e; };
+const btn = (text, onclick, className = 'btn') => el('button', { textContent: text, onclick, className });
+const svg = html => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstChild; };
+const n = (k, one, many) => `${k.toLocaleString('de-DE')} ${k === 1 ? one : many}`;
+const nf = k => n(k, 'Foto', 'Fotos');
+const base = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+const FOLDER = (a, b) => `<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="${a}" d="M4 11a4 4 0 0 1 4-4h8l4 4h12a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path fill="${b}" d="M4 17a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v12a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/></svg>`;
+const YELLOW = FOLDER('#e0a100', '#ffc93c'), BLUE = FOLDER('#0a47c4', '#4d8dff');
+const REST = 'Ohne Person', SHARED = 'Mehrere Personen';
 
-// Namen und Pfade sind fremde Daten: sie gehen nur durch textContent/value.
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+// view: start | scan | people | person; mode: '' | copy | done
+let S = null, P = [], plan = null, view = 'start', person = null, mode = '', target = '', rest = true, shared = false, tab = 'people', remember = { on: false, people: 0 };
+let allOnce = false, result = null, copied = {}, copyAt = [0, 0], scanAt = [0, 0, 0], list = [], at = 0, big = null;
+const faces = {}, thumbs = {}, tiles = new Map();
+const group = id => S.groups.find(g => g.id === id), named = () => S.groups.filter(g => g.name);
+const allRest = () => rest || !named().length, dated = () => (plan?.months || []).filter(m => m.year).length, undated = () => plan?.months.find(m => !m.year)?.pics.length || 0, monthName = m => ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][m.month - 1], leaves = () => plan.months.flatMap(m => m.folders);
+const groupOf = face => S.groups.find(g => g.faces.includes(face));
 
-let screen = 'start';      // start | running | people | copy | done
-let state = null;          // Ergebnis von get_state()
-let view = 'open';         // open | single | ignored | Gruppen-id
-let current = null;        // Gruppe, nach der gerade gefragt wird
-let skipped = new Set();
-let backToOpen = false;    // nach "Ist das auch ...?" weiter mit der naechsten Gruppe
-let picks = new Set();     // angeklickte Gesichter (Gruppenansicht) oder Gruppen
-let running = 'scan';      // scan | copy
-let stopping = false;
-let target = '';           // gewaehlter Zielordner
-let copied = false;        // Stand ist schon kopiert
-let pileSize = 60;
-let remember = { on: false, people: 0 };
-let started = 0;           // Beginn des Laufs, fuer die Restzeit
-let note = '';
-
-const persons = () => state.groups.filter(g => g.name).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-const unnamed = () => state.groups.filter(g => !g.name && !g.ignored);
-const open = () => unnamed().filter(g => g.photos > 1);
-const single = () => unnamed().filter(g => g.photos === 1)
-  .sort((a, b) => b.score - a.score || a.id - b.id);
-const ignored = () => state.groups.filter(g => g.ignored);
-const byId = id => state.groups.find(g => g.id === id);
-const candidates = person => unnamed().filter(g => g.guess && same(g.guess, person.name))
-  .sort((a, b) => b.score - a.score).slice(0, 40);
-
-function show(next) {
-  screen = next;
-  for (const id of ['start', 'running', 'people', 'copy', 'done']) $(id).hidden = id !== screen;
-  $('source').textContent = state && screen !== 'start' && screen !== 'running'
-    ? `${state.source.split(/[\\/]/).filter(Boolean).pop()}, ${photos(state.photos)}` : '';
-  if (state) $('source').title = state.source;
-  renderFooter();
-}
-
-function renderFooter() {
-  const named = state ? persons().length : 0;
-  $('restart').hidden = !['people', 'done'].includes(screen);
-  $('undo').hidden = screen !== 'people';
-  $('undo').disabled = !state || !state.canUndo;
-  $('stop').hidden = screen !== 'running';
-  $('stop').disabled = stopping;
-  $('back').hidden = !['copy', 'done'].includes(screen);
-  $('toCopy').hidden = screen !== 'people';
-  $('toCopy').disabled = !named;
-  $('go').hidden = screen !== 'copy';
-  $('change').hidden = screen !== 'copy' || !target;
-  $('go').textContent = target ? `${photos(copyCount)} kopieren` : 'Zielordner wählen';
-  $('openTarget').hidden = screen !== 'done' || !target;
-  let text = '';
-  if (screen === 'start') text = 'JPG, PNG, TIFF, WebP, HEIC';
-  if (screen === 'running') {
-    text = stopping ? 'Wird angehalten …' : running === 'scan'
-      ? 'Was bis zum Anhalten gelesen ist, kannst du verwenden.' : 'Schon kopierte Fotos bleiben im Zielordner.';
-  }
-  if (screen === 'people') {
-    text = note || (named ? `${num(state.assigned)} von ${photos(state.photos)} zugeordnet` : 'Nenne nur, wen du suchst. Alle anderen bekommen keinen Ordner.');
-  }
-  if (screen === 'copy' && target) text = `Ziel: ${target}`;
-  $('footText').textContent = text;
-}
-
-// ── Bilder erst laden, wenn sie in die Naehe des Fensters kommen ─────────────
-const images = new Map();
-let queue = [];
-let loading = false;
-const near = new IntersectionObserver(entries => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    near.unobserve(e.target);
-    queue.push(e.target);
-  }
-  loadImages();
-}, { rootMargin: '400px' });
-
-function face(index, className = '') {
-  const node = el('div', { className: 'face ' + className });
-  node.dataset.index = index;
-  if (images.has(index)) node.append(el('img', { src: images.get(index), alt: '' }));
-  else near.observe(node);
-  return node;
-}
-
-async function loadImages() {
-  if (loading) return;
-  loading = true;
-  try {
-    while (queue.length) {
-      const batch = queue.splice(0, 60);
-      const got = await api().get_faces(batch.map(n => Number(n.dataset.index)));
-      for (const node of batch) {
-        const src = got[node.dataset.index];
-        if (!src) continue;
-        images.set(Number(node.dataset.index), src);
-        node.replaceChildren(el('img', { src, alt: '' }));
-      }
-    }
-  } finally {
-    loading = false;
-  }
-}
-
-// ── Personen ─────────────────────────────────────────────────────────────────
-function update(next, message = '') {
-  if (next !== state) copied = false;
-  state = next;
-  note = message;
-  $('names').replaceChildren(...state.names.map(n => el('option', { value: n })));
-  if (typeof view === 'number' && !byId(view)) view = 'open';
-  render();
-}
-
-function go(next) {
-  view = next;
-  note = '';
-  backToOpen = false;
-  pileSize = 60;
-  render();
-}
-
-function render() {
-  picks.clear();
-  renderSide();
-  near.disconnect();       // alte Kacheln verschwinden gleich
-  queue = [];
-  $('side').querySelectorAll('.face:empty').forEach(n => near.observe(n));
-  const box = $('content');
-  box.replaceChildren();
-  box.scrollTop = 0;
-  if (view === 'open') renderOpen(box);
-  else if (view === 'single') renderPile(box, 'Nur auf einem Foto', single(),
-    'Hier landen Fremde im Hintergrund, aber auch bekannte Leute, die nicht sicher erkannt wurden. Klicke alle Gesichter einer Person an und gib ihr einen Namen.');
-  else if (view === 'ignored') renderPile(box, 'Ausgeblendet', ignored(), 'Diese Gesichter werden nicht mehr abgefragt.');
-  else renderGroup(box, byId(view));
-  renderBar();
-  renderFooter();
-}
-
-function renderSide() {
-  const scroll = $('side').scrollTop;
-  const nav = (key, text, n, cover) => {
-    const node = el('button', { className: 'nav', title: text, onclick: () => go(key) });
-    if (cover !== undefined) node.append(face(cover, 'avatar'));
-    node.append(el('span', { textContent: text }), el('em', { textContent: num(n) }));
-    node.setAttribute('aria-current', view === key);
-    return node;
+// ── Bilder nachladen, gebuendelt ──
+const loader = (cache, method, size) => {
+  let want = new Set(), wait = new Map(), timer;
+  const go = async () => {
+    timer = null; const ids = [...want].slice(0, size); if (!ids.length) return;
+    ids.forEach(i => want.delete(i)); const got = await api()[method](ids);
+    for (const i of ids) { cache[i] = got[i] || ''; (wait.get(i) || []).forEach(img => { if (cache[i]) img.src = cache[i]; }); wait.delete(i); }
+    if (want.size && !timer) go();
   };
-  const list = persons();
-  $('side').replaceChildren(nav('open', 'Noch offen', open().length),
-    nav('single', 'Nur auf einem Foto', single().length));
-  if (ignored().length) $('side').append(nav('ignored', 'Ausgeblendet', ignored().length));
-  $('side').append(el('h2', { textContent: 'Personen' }));
-  if (!list.length) $('side').append(el('p', { textContent: 'Noch niemand benannt.' }));
-  list.forEach(g => $('side').append(nav(g.id, g.name, g.photos, g.faces[0])));
-  $('side').append(rememberBox());
-  $('side').scrollTop = scroll;
-}
+  return (i, img) => { if (cache[i] != null) { if (cache[i]) img.src = cache[i]; return; } wait.set(i, [...(wait.get(i) || []), img]); want.add(i); timer ??= setTimeout(go, 15); };
+};
+const loadFace = loader(faces, 'get_faces', 60), loadThumb = loader(thumbs, 'get_thumbs', 16);
+const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { seen.unobserve(e.target); loadThumb(+e.target.dataset.i, e.target.firstChild); } }), { rootMargin: '500px' });
+const face = i => { const img = el('img', { alt: '', draggable: false }); if (i != null) loadFace(i, img); return img; };
+const photo = (i, all) => { const b = el('button', { className: 'ph', title: P[i][0], onclick: () => openPhoto(all, all.indexOf(i)) }, el('img', { alt: P[i][0], draggable: false })); b.dataset.i = i; seen.observe(b); return b; };
 
-// Personen merken: freiwillig, ausschalten loescht
-function rememberBox() {
-  const input = el('input', { type: 'checkbox', checked: remember.on });
-  input.onchange = async () => {
-    const wanted = input.checked;
-    if (!wanted && remember.people && !await confirm('Gemerkte Personen löschen?',
-      `${count(remember.people, 'Person wird', 'Personen werden')} vergessen. Fotos und Ordner bleiben unverändert.`, 'Löschen', 'Behalten')) {
-      input.checked = true;
-      return;
-    }
-    remember = await api().set_remember(wanted);
-    if (remember.on !== wanted) note = 'Das konnte nicht gespeichert werden.';
-    if (screen === 'people') renderSide();
-    if (screen === 'done') $('doneRemember').replaceChildren(rememberBox());
-    if (screen === 'start') renderStart();
-    renderFooter();
+// ── Aenderungen ──
+let toastTimer;
+function toast(text, undo = true) {
+  clearTimeout(toastTimer); const t = $('toast');
+  t.replaceChildren(el('span', { textContent: text }), undo ? btn('Rückgängig', back, '') : el('i')); t.hidden = true; void t.offsetWidth; t.hidden = false;
+  toastTimer = setTimeout(() => { t.hidden = true; }, 7000);
+}
+async function back() { $('toast').hidden = true; await update(api().undo()); }
+async function update(promise, text) {
+  S = await promise; if (mode === 'done') { mode = ''; copied = {}; }
+  if (person != null && !group(person)) { person = null; view = 'people'; }
+  await refresh(); if (text) toast(text);
+}
+async function refresh() { plan = await api().preview_copy(allRest(), shared); render(); if (!$('view').hidden) marks(); }
+async function setName(g, name) {
+  name = name.trim().replace(/\s+/g, ' ');
+  if (!name || name === g.name) return;
+  const other = S.groups.find(o => o !== g && o.name && o.name.toLowerCase() === name.toLowerCase());
+  await update(g.name ? api().rename(g.id, name) : api().assign([g.id], name), other ? `Mit ${other.name} zusammengelegt` : null);
+  const now = S.groups.find(o => o.name.toLowerCase() === name.toLowerCase());
+  if (other && now) { const t = tiles.get(now.id); t?.classList.remove('bump'); void t?.offsetWidth; t?.classList.add('bump'); }
+  return now;
+}
+// Namensfeld wie beim Umbenennen im Explorer. Bekannte Namen ergaenzen sich beim Tippen.
+function nameField(get, commit, after) {
+  const box = el('input', { placeholder: 'Name', spellcheck: false, autocomplete: 'off', maxLength: 80 });
+  box.setAttribute('aria-label', 'Name');
+  let busy = false;
+  const save = async () => { if (busy) return; const v = box.value; if (!v.trim()) { box.value = get(); return; } if (v.trim() === get()) return; busy = true; try { await commit(v); } finally { busy = false; } };
+  box.oninput = e => {
+    if (e.inputType !== 'insertText' || box.selectionStart !== box.value.length) return;
+    const typed = box.value, hit = typed.trim() && S.names.find(x => x !== get() && x.toLowerCase().startsWith(typed.toLowerCase()) && x.length > typed.length);
+    if (hit) { box.value = typed + hit.slice(typed.length); box.setSelectionRange(typed.length, box.value.length); }
   };
-  return el('label', { className: 'remember' }, input, 'Personen merken',
-    el('small', { textContent: remember.on
-      ? `${count(remember.people, 'Person', 'Personen')} gespeichert, nur auf diesem Rechner. Ausschalten löscht sie.`
-      : 'Beim nächsten Mal werden sie erkannt. Dafür werden Gesichtsmerkmale auf diesem Rechner gespeichert.' }));
-}
-
-function renderStart() {
-  $('startRemember').replaceChildren(...(remember.on ? [rememberBox()] : []));
-}
-
-// Eine Gruppe nach der anderen, die groesste zuerst
-function renderOpen(box) {
-  const groups = open();
-  if (!groups.length) {
-    box.append(el('h2', { textContent: persons().length ? 'Alle Gruppen sind durch' : 'Niemand ist mehrmals zu sehen' }),
-      el('p', { textContent: !state.withFaces ? 'Auf diesen Fotos wurden keine Gesichter gefunden.'
-        : single().length ? `${count(single().length, 'Gesicht ist', 'Gesichter sind')} nur auf einem Foto. Du kannst sie noch durchsehen oder gleich kopieren.`
-        : 'Du kannst jetzt kopieren.' }));
-    if (single().length) box.append(el('div', { className: 'side-actions' }, button('Einzelne Gesichter ansehen', () => go('single'), 'plain')));
-    return;
-  }
-  if (groups.every(g => skipped.has(g.id))) skipped.clear();
-  const group = groups.find(g => g.id === current) || groups.find(g => !skipped.has(g.id));
-  current = group.id;
-
-  const guess = group.guess;
-  box.append(el('h2', { textContent: guess ? `Ist das ${guess}?` : 'Wer ist das?' }),
-    el('p', { textContent: `Auf ${group.photos === 1 ? 'einem Foto' : num(group.photos) + ' Fotos'}. Ein Klick aufs Gesicht zeigt das ganze Foto.` }));
-  const row = el('div', { className: 'big' }, ...group.faces.slice(0, group.faces.length > 10 ? 9 : 10).map(i => {
-    const node = face(i);
-    node.onclick = () => lookAt(i, group.faces);
-    return node;
-  }));
-  if (group.faces.length > 10) row.append(button(`+${num(group.faces.length - 9)}`, () => go(group.id)));
-  box.append(row);
-
-  const input = el('input', { type: 'text', maxLength: 80, placeholder: guess ? 'Oder anderer Name' : 'Name' });
-  input.setAttribute('list', 'names');
-  input.setAttribute('aria-label', 'Name dieser Person');
-  const form = el('form', { className: 'namebar' });
-  if (guess) {
-    form.append(button('Ja', () => name([group.id], guess), 'primary'), button('Nein', async () => {
-      const next = await api().assign([], guess, [group.id]);
-      update(next);
-    }));
-  }
-  form.append(input, el('button', { textContent: 'Übernehmen', className: guess ? '' : 'primary' }));
-  form.onsubmit = e => { e.preventDefault(); name([group.id], input.value || guess); };
-  box.append(form);
-
-  const others = group.near.filter(n => n !== guess);
-  if (others.length) {
-    box.append(el('div', { className: 'chips' }, 'Schon benannt:', ...others.map((n, i) => {
-      const chip = button(n, () => name([group.id], n));
-      chip.append(el('kbd', { textContent: i + 1 }));
-      return chip;
-    })));
-    input.onkeydown = e => {   // Ziffer im leeren Feld waehlt eine Person
-      if (input.value || e.ctrlKey || e.altKey || e.metaKey || !others[Number(e.key) - 1]) return;
-      e.preventDefault();
-      name([group.id], others[Number(e.key) - 1]);
-    };
-  }
-  box.append(el('div', { className: 'side-actions' },
-    button('Überspringen', () => { skipped.add(group.id); current = null; note = ''; render(); }, 'plain'),
-    button('Ausblenden', async () => { current = null; update(await api().ignore([group.id]), 'Ausgeblendet. Diese Person bekommt keinen Ordner.'); }, 'plain'),
-    button('Gesichter prüfen', () => go(group.id), 'plain')));
-  input.focus({ preventScroll: true });
-
-  const rest = groups.filter(g => g !== group);
-  if (!rest.length) return;
-  box.append(el('h3', { textContent: `Danach noch ${num(rest.length)}` }), el('div', { className: 'cards' }, ...rest.slice(0, 18).map(g => {
-    const card = el('button', { className: 'card' }, face(g.faces[0]), photos(g.photos));
-    card.onclick = () => { current = g.id; note = ''; render(); };
-    return card;
-  })));
-}
-
-// Benennen; gibt es aehnliche Gruppen, gleich gesammelt nach ihnen fragen
-async function name(ids, text) {
-  text = text.trim().replace(/\s+/g, ' ');
-  if (!text) return;
-  const known = persons().some(g => same(g.name, text));
-  const next = await api().assign(ids, text);
-  const person = next.groups.find(g => g.name && same(g.name, text));
-  const from = view;
-  current = null;
-  state = next;
-  if (person && candidates(person).length) { view = person.id; backToOpen = from === 'open'; }
-  update(next, known ? `Zu ${person.name} hinzugefügt.` : `${person.name} angelegt.`);
-}
-
-function renderGroup(box, group) {
-  if (group.name) {
-    const input = el('input', { type: 'text', value: group.name, maxLength: 80 });
-    input.setAttribute('aria-label', 'Name');
-    const form = el('form', { className: 'namebar' }, input, el('button', { textContent: 'Speichern' }));
-    form.onsubmit = async e => {
-      e.preventDefault();
-      if (!input.value.trim() || input.value.trim() === group.name) return;
-      update(await api().rename(group.id, input.value));
-    };
-    const similar = candidates(group);
-    form.hidden = true;
-    form.style.marginTop = '12px';
-    box.append(el('div', { className: 'title' }, el('h2', { textContent: group.name }),
-      button('Umbenennen', () => { form.hidden = false; input.focus(); input.select(); }, 'plain')),
-      el('p', { textContent: photos(group.photos) }), form);
-    if (similar.length) box.append(ask(group, similar));
-    box.append(el('h3', { textContent: 'Zugeordnete Gesichter' }), tiles(group.faces.map(i => [i, i])));
-  } else {
-    box.append(el('h2', { textContent: 'Gesichter prüfen' }),
-      el('p', { textContent: `${photos(group.photos)}, noch ohne Namen. Klicke an, wer nicht dazugehört.` }),
-      el('h3', { textContent: 'Gesichter' }), tiles(group.faces.map(i => [i, i])),
-      el('div', { className: 'side-actions' }, button('Zurück zur Frage', () => { current = group.id; go('open'); }, 'plain')));
-  }
-}
-
-function ask(person, similar) {
-  const chosen = new Set();
-  const single = similar.length === 1;
-  const box = el('div', { className: 'ask' },
-    el('h3', { textContent: `Ist das auch ${person.name}?` }),
-    el('p', { textContent: single ? 'Diese Gruppe sieht ähnlich aus.' : 'Klicke alle an, die dieselbe Person zeigen.' }));
-  const finish = async () => {
-    const yes = similar.filter(g => chosen.has(g.id)).map(g => g.id);
-    const no = similar.filter(g => !chosen.has(g.id)).map(g => g.id);
-    const next = await api().assign(yes, person.name, no);
-    if (backToOpen) { view = 'open'; backToOpen = false; }
-    update(next, yes.length ? `Zu ${person.name} hinzugefügt.` : '');
-  };
-  if (single) {
-    box.append(el('div', { className: 'big' }, ...similar[0].faces.slice(0, 6).map(i => face(i))),
-      el('div', { className: 'namebar' },
-        button('Ja', () => { chosen.add(similar[0].id); finish(); }, 'primary'), button('Nein', finish)));
-    return box;
-  }
-  const done = button('Keiner davon', finish);
-  const label = () => {
-    done.textContent = chosen.size ? `${num(chosen.size)} übernehmen` : 'Keiner davon';
-    done.className = chosen.size ? 'primary' : '';
-  };
-  const nodes = similar.map(g => tile(g.faces[0], g.photos, chosen, g.id, label));
-  box.append(el('div', { className: 'tiles' }, ...nodes), el('div', { className: 'namebar' }, done,
-    button('Alle auswählen', () => {
-      nodes.forEach((n, i) => { chosen.add(similar[i].id); n.setAttribute('aria-pressed', true); });
-      label();
-    }, 'plain')));
+  box.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); const p = save(); after ? after(p) : box.blur(); } else if (e.key === 'Escape') { box.value = get(); box.blur(); } };
+  box.onblur = save; box.onfocus = () => box.select();
   return box;
 }
 
-function renderPile(box, title, groups, text) {
-  if (!groups.length) { view = 'open'; renderSide(); renderOpen(box); return; }
-  box.append(el('h2', { textContent: title }), el('p', { textContent: text }),
-    el('h3', { textContent: count(groups.length, 'Gesicht', 'Gesichter') }),
-    tiles(groups.slice(0, pileSize).map(g => [g.faces[0], g.id, g.photos])));
-  const more = el('div', { className: 'side-actions' });
-  if (groups.length > pileSize) {
-    more.append(button(`${num(Math.min(120, groups.length - pileSize))} weitere zeigen`, () => {
-      const chosen = [...picks], scroll = box.scrollTop;
-      pileSize += 120;
-      render();
-      chosen.forEach(k => picks.add(k));
-      box.querySelectorAll('.tile').forEach((n, i) => n.setAttribute('aria-pressed', picks.has(groups[i].id)));
-      box.scrollTop = scroll;
-      renderBar();
-    }, 'plain'));
+// ── Zeichnen ──
+function render() {
+  $('route').hidden = view === 'start'; if (view === 'start') return;
+  drawRoute(); if (view === 'people') drawPeople(); else if (view === 'person') drawPerson(); else if (view === 'scan') drawScan();
+}
+function end(node, icon, label, title, path, extra) { node.replaceChildren(svg(icon), el('span', {}, el('b', {}, label && el('u', { textContent: label }), title), el('em', { textContent: path, title: path })), extra ? el('i', { textContent: extra }) : ''); }
+let source = '';
+function drawRoute() {
+  end($('from'), YELLOW, 'Von', base(source), source, S && view !== 'scan' ? nf(S.photos) : '');
+  end($('to'), BLUE, target && 'Nach', target ? base(target) : 'Wohin?', target || 'Zielordner wählen', dated() ? n(dated(), 'Monat', 'Monate') : '');
+  const busy = mode === 'copy' || view === 'scan'; $('from').disabled = $('to').disabled = busy;
+  const share = view === 'scan' ? 0 : mode === 'copy' ? copyAt[0] / (copyAt[1] || 1) : mode === 'done' ? 1 : 0;
+  $('line').firstChild.style.transform = `scaleX(${share})`; $('line').classList.toggle('full', mode === 'done');
+  const a = $('act'); a.disabled = false; a.className = 'btn go';
+  if (busy) { a.className = 'btn'; a.textContent = 'Abbrechen'; a.onclick = () => { a.disabled = true; api().cancel(); }; }
+  else if (mode === 'done') { a.textContent = 'Ordner öffnen'; a.onclick = () => api().open_folder(result.target); }
+  else { const k = plan?.photos || 0; a.textContent = k ? `${nf(k)} kopieren` : 'Kopieren'; a.disabled = !k; a.onclick = copy; }
+  if ($('fromBox').matches(':popover-open')) drawFrom(); if ($('toBox').matches(':popover-open')) drawTo();
+}
+function intro(title, text, ...extra) { return el('div', { className: 'intro' }, el('div', {}, el('h1', { textContent: title }), text ? el('p', { textContent: text }) : null), extra); }
+
+function drawScan() {
+  const [k, all, found] = scanAt; let box = $('found');
+  if (!box) { $('page').replaceChildren(intro('', ' '), box = el('div', { id: 'found', className: 'found' })); }
+  $('page').querySelector('h1').textContent = all ? `${k.toLocaleString('de-DE')} von ${nf(all)} gelesen` : 'Fotos werden gesucht';
+  $('page').querySelector('.intro p').textContent = found ? `${n(found, 'Gesicht', 'Gesichter')} gefunden. Gleiche Gesichter werden gleich zusammengefasst.` : 'Gesichter werden gesucht.';
+  $('from').style.background = all ? `linear-gradient(90deg,var(--press) ${k / all * 100}%,var(--field) 0)` : '';
+}
+
+const hint = g => g.guess && !g.name;
+function tile(g) {
+  let t = tiles.get(g.id);
+  if (!t) {
+    const id = g.id, live = () => group(id) || g;
+    const field = nameField(() => live().name, v => setName(live(), v), () => { const next = nextField(id); next ? next.focus() : field.blur(); });
+    const ring = el('button', { className: 'ring', onclick: () => openPerson(id) }, face(g.faces[0]), el('span', { className: 'tick' }, svg('<svg viewBox="0 0 16 16"><path d="M3 8.5l3.5 3.5L13 4.5"/></svg>')));
+    const x = btn('×', () => update(api().ignore([id], true), 'Person ausgeblendet'), 'x'); x.title = 'Ausblenden'; x.setAttribute('aria-label', 'Person ausblenden');
+    t = el('div', { className: 'tile', draggable: true }, ring, x, field, el('small'), el('div', { className: 'guess' }));
+    Object.assign(t, { ring, field });
+    // Zwei Gesichter aufeinander ziehen: dieselbe Person
+    t.onpointerdown = e => { if (e.target !== field) document.activeElement?.blur(); };    // sonst schluckt das offene Namensfeld den Zug
+    t.ondragstart = e => { if (mode === 'copy' || document.activeElement === field) return e.preventDefault(); drag = id; e.dataTransfer.setData('text/plain', ''); e.dataTransfer.setDragImage(ring, 74, 74); t.classList.add('lift'); };
+    t.ondragend = () => { drag = null; t.classList.remove('lift'); };
+    t.ondragover = e => { if (drag != null && drag !== id) { e.preventDefault(); t.classList.add('over'); } };
+    t.ondragleave = () => t.classList.remove('over');
+    t.ondrop = async e => { e.preventDefault(); t.classList.remove('over'); const a = drag; drag = null; if (a == null || a === id) return; await update(api().merge(a, id), 'Zusammengelegt'); const m = tiles.get(id); m?.classList.add('bump'); };
+    tiles.set(id, t);
   }
-  if (view === 'single') more.append(button('Alle ausblenden', async () => update(await api().ignore(groups.map(g => g.id)), 'Ausgeblendet. „Rückgängig“ holt sie zurück.'), 'plain'));
-  box.append(more);
+  t.classList.toggle('named', !!g.name);
+  if (document.activeElement !== t.field) t.field.value = g.name;
+  t.field.disabled = mode === 'copy';
+  t.field.placeholder = 'Name'; t.ring.title = `${nf(g.pics.length)} ansehen`; t.ring.setAttribute('aria-label', `${g.name || 'Ohne Namen'}, ${nf(g.pics.length)} ansehen`);
+  const mine = copied[g.folder];
+  t.style.setProperty('--done', mine ? Math.round(mine[0] / mine[1] * 100) : 0);
+  t.children[3].textContent = nf(mode && mine ? mine[1] : g.pics.length);
+  const q = t.children[4];
+  if (hint(g) && mode !== 'copy') { if (q.dataset.g !== g.guess) { q.dataset.g = g.guess; q.replaceChildren(el('b', { textContent: `Ist das ${g.guess}?` }), btn('Ja', () => setName(group(g.id), g.guess)), btn('Nein', () => update(api().assign([], g.guess, [g.id])))); } }
+  else { q.replaceChildren(); delete q.dataset.g; }
+  return t;
 }
+let drag = null;
+const nextField = id => { const all = [...document.querySelectorAll('.people .tile')], i = all.indexOf(tiles.get(id)); return [...all.slice(i + 1), ...all.slice(0, i)].find(t => !t.classList.contains('named'))?.field; };
+function put(box, kids) { kids.forEach((k, i) => { if (box.children[i] !== k) box.insertBefore(k, box.children[i] || null); }); while (box.children.length > kids.length) box.lastChild.remove(); }
 
-function tiles(items) {
-  return el('div', { className: 'tiles' }, ...items.map(([index, key, n]) => tile(index, n, picks, key, renderBar)));
+function drawPeople() {
+  const page = $('page');
+  if (!$('grid')) page.replaceChildren(el('div', { id: 'head' }), el('div', { id: 'grid', className: 'people' }), el('div', { id: 'gridMore' }), el('div', { id: 'parts' }));
+  const G = S.groups.filter(g => !g.ignored), hidden = S.groups.filter(g => g.ignored), N = named(), often = G.filter(g => g.name || g.pics.length > 1), once = G.filter(g => !g.name && g.pics.length < 2);
+  const openAll = allOnce || often.length < 6, main = mode ? N : openAll ? G : often, left = G.filter(g => !g.name && g.pics.length > 1).length;
+  page.classList.toggle('copying', mode === 'copy'); page.classList.toggle('finished', mode === 'done');
+  let h, t, x = [];
+  if (mode === 'copy') { h = `${copyAt[0].toLocaleString('de-DE')} von ${n(copyAt[1], 'Kopie', 'Kopien')}`; t = `Die Fotos werden nach ${target} kopiert und nach Jahr, Monat und Person sortiert.`; }
+  else if (mode === 'done') { const r = result; h = r.cancelled ? 'Abgebrochen' : r.errorCount ? 'Nicht ganz fertig' : 'Fertig'; t = [r.photos || !r.present ? `${n(r.photos, 'Foto liegt', 'Fotos liegen')} jetzt sortiert ${dated() ? `in ${n(dated(), 'Monat', 'Monaten')}${undated() ? ` und „Ohne Datum“ (${nf(undated())})` : ''}` : 'unter „Ohne Datum“'}.` : 'Alle Fotos lagen schon dort.', r.photos && r.present ? `${n(r.present, 'Kopie war', 'Kopien waren')} schon da.` : '', S.duplicates.length ? `${n(S.duplicates.length, 'doppelte Datei', 'doppelte Dateien')} ausgelassen.` : '', r.errorCount ? `${n(r.errorCount, 'Foto ließ', 'Fotos ließen')} sich nicht kopieren.` : '', 'Deine Originale sind unverändert.'].filter(Boolean).join(' '); if (r.errorCount) x = [btn('Welche?', () => dialog('Nicht kopiert', r.errors.map(e => `${base(e.path)}: ${e.reason}`).join('\n'), [['Schließen', null]]))]; }
+  else if (!S.photos) { h = 'Kein Foto ausgewählt'; t = 'Hake oben links mindestens einen Unterordner an.'; }
+  else if (!G.length && !hidden.length) { h = 'Keine Gesichter gefunden'; t = 'Die Fotos lassen sich trotzdem nach Jahr und Monat sortieren.'; }
+  else if (!N.length) { h = 'Wer ist das?'; t = `Deine Fotos werden nach Jahr und Monat sortiert. Wen du benennst, bekommt darin einen eigenen Ordner.`; }
+  else { h = [nf(plan.photos), dated() ? n(dated(), 'Monat', 'Monate') : '', n(N.length, 'Person', 'Personen')].filter(Boolean).join(', '); t = left ? `${n(left, 'Person hat', 'Personen haben')} noch keinen Namen. Du musst nicht alle kennen.` : 'Alle, die öfter vorkommen, haben einen Namen. Du kannst jetzt kopieren.'; }
+  if (!mode && S.photos) x.unshift(seg(['Personen', tab === 'people', () => { tab = 'people'; render(); }], ['Jahre und Monate', tab === 'months', () => { tab = 'months'; render(); }]));
+  if (mode === 'done') x.push(btn('Weiter benennen', () => { mode = ''; copied = {}; render(); }));
+  else if (S.canUndo && !mode) x.push(btn('Rückgängig', back));
+  const focus = document.activeElement;
+  $('head').replaceChildren(intro(h, t, x)); put($('grid'), !mode && tab === 'months' ? [] : main.map(tile)); $('grid').hidden = !$('grid').children.length; if (focus?.isConnected && document.activeElement !== focus) focus.focus();
+  $('gridMore').replaceChildren(...mode || tab === 'months' ? [] : [!openAll && once.length ? btn(`${n(once.length, 'Gesicht', 'Gesichter')} auf nur einem Foto zeigen`, () => { allOnce = true; render(); }, 'btn more') : null, allOnce && often.length >= 6 && once.length ? btn('Einzelne Gesichter wieder zuklappen', () => { allOnce = false; render(); }, 'btn more') : null, hidden.length ? btn(`${n(hidden.length, 'ausgeblendete Person', 'ausgeblendete Personen')} zurückholen`, () => update(api().ignore(hidden.map(g => g.id), false)), 'btn more') : null].filter(Boolean));
+  if (mode === 'copy') { $('parts').replaceChildren(); partsKey = ''; } else drawParts();
 }
-
-function tile(index, n, set, key, changed) {
-  const node = el('button', { type: 'button', className: 'tile', title: 'Doppelklick zeigt das ganze Foto' }, face(index));
-  if (n > 1) node.append(el('small', { textContent: photos(n) }));
-  node.setAttribute('aria-pressed', set.has(key));
-  node.setAttribute('aria-label', 'Gesicht auswählen');
-  node.onclick = () => {
-    if (!set.delete(key)) set.add(key);
-    node.setAttribute('aria-pressed', set.has(key));
-    changed();
-  };
-  node.ondblclick = () => lookAt(index, [index]);
-  return node;
-}
-
-// Aktionen fuer die angeklickten Gesichter
-function renderBar() {
-  const bar = $('bar');
-  bar.hidden = !picks.size || view === 'open';
-  if (bar.hidden) return;
-  const chosen = [...picks];
-  const inGroup = typeof view === 'number';
-  const typed = bar.querySelector('input');
-  const input = el('input', { type: 'text', placeholder: 'Name', maxLength: 80, value: typed ? typed.value : '' });
-  input.setAttribute('list', 'names');
-  input.setAttribute('aria-label', 'Name der Person');
-  const form = el('form', {}, input, el('button', { className: 'primary', textContent: inGroup ? 'Verschieben' : 'Zuordnen' }));
-  form.onsubmit = async e => {
-    e.preventDefault();
-    if (!input.value.trim()) { input.focus(); return; }
-    if (inGroup) update(await api().move_faces(view, chosen, input.value), 'Verschoben.');
-    else name(chosen, input.value);
-  };
-  bar.replaceChildren(el('span', { textContent: `${num(chosen.length)} ausgewählt` }));
-  if (chosen.length === 1) bar.append(button('Foto ansehen', () => lookAt(inGroup ? chosen[0] : byId(chosen[0]).faces[0], inGroup ? byId(view).faces : [byId(chosen[0]).faces[0]]), 'plain'));
-  if (inGroup) bar.append(button('Gehört nicht dazu', async () => update(await api().move_faces(view, chosen), 'Herausgenommen.')));
-  else if (view === 'single') bar.append(button('Ausblenden', async () => update(await api().ignore(chosen), 'Ausgeblendet.')));
-  else bar.append(button('Zurückholen', async () => update(await api().ignore(chosen, false), 'Zurückgeholt.')));
-  bar.append(form);
-}
-
-// Ganzes Foto mit Rahmen um das gemeinte Gesicht
-let shown = [];
-let shownAt = 0;
-async function lookAt(index, list) {
-  shown = list;
-  shownAt = list.indexOf(index);
-  const result = await api().get_photo(index);
-  if (shown[shownAt] !== index) return;   // inzwischen weitergeklickt
-  $('photoText').textContent = result.names.length ? `Benannt auf diesem Foto: ${result.names.join(', ')}` : 'Noch niemand auf diesem Foto benannt';
-  $('photoPath').textContent = result.path;
-  $('photoPrev').hidden = $('photoNext').hidden = list.length < 2;
-  $('photoPrev').disabled = shownAt === 0;
-  $('photoNext').disabled = shownAt === list.length - 1;
-  $('photoBox').replaceChildren();
-  if (!$('photo').open) $('photo').showModal();
-  if (!result.image) return;
-  const img = el('img', { alt: 'Ganzes Foto' });
-  const frame = el('div', {}, img);
-  img.onload = () => {
-    const box = $('photoBox');
-    const scale = Math.min((box.clientWidth - 36) / img.naturalWidth, box.clientHeight / img.naturalHeight, 1.5);
-    frame.style.width = img.naturalWidth * scale + 'px';
-    frame.style.height = img.naturalHeight * scale + 'px';
-    const [x, y, w, h] = result.box;
-    const mark = el('i');
-    Object.assign(mark.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' });
-    frame.append(mark);
-  };
-  img.src = result.image;
-  $('photoBox').append(frame);
-}
-
-// Rueckfrage im Fenster statt confirm(): das haelt in WebView2 alles an.
-function confirm(title, text, yes, no) {
-  if ($('confirm').open) return Promise.resolve(false);
-  $('confirmTitle').textContent = title;
-  $('confirmText').textContent = text;
-  $('confirmYes').textContent = yes;
-  $('confirmNo').textContent = no;
-  return new Promise(resolve => {
-    let answer = false;
-    $('confirmYes').onclick = () => { answer = true; $('confirm').close(); };
-    $('confirmNo').onclick = () => $('confirm').close();
-    $('confirm').onclose = () => resolve(answer);
-    $('confirm').showModal();
-    $('confirmNo').focus();
-  });
-}
-
-window._onClosing = async () => {
-  const copying = screen === 'running' && running === 'copy';
-  if (screen === 'running' && !copying || await confirm(copying ? 'Kopieren abbrechen?' : 'Ohne Kopieren schließen?',
-    copying ? 'Schon kopierte Fotos bleiben im Zielordner.' : 'Die Namen, die du vergeben hast, gehen verloren.',
-    'Schließen', 'Zurück')) api().quit();
-};
-
-// ── Lesen und Kopieren ───────────────────────────────────────────────────────
-function startRun(kind, title) {
-  running = kind;
-  stopping = false;
-  $('runTitle').textContent = title;
-  started = Date.now();
-  window._onProgress(0, 0);
-  show('running');
-}
-
-window._onProgress = (done, total, faces) => {
-  $('progress').max = total || 1;
-  $('progress').value = done;
-  if (!total) { $('count').textContent = 'Wird vorbereitet …'; return; }
-  if (done === total && running === 'scan') { $('count').textContent = 'Gesichter werden gruppiert …'; return; }
-  const parts = [`${num(done)} von ${num(total)} Fotos`];
-  if (running === 'copy') parts[0] = `${num(done)} von ${num(total)} Kopien`;
-  if (faces) parts.push(count(faces, 'Gesicht gefunden', 'Gesichter gefunden'));
-  const passed = (Date.now() - started) / 1000;
-  if (passed > 5 && done > 9) {
-    const left = passed / done * (total - done);
-    parts.push(left < 60 ? 'weniger als eine Minute' : `noch etwa ${count(Math.round(left / 60), 'Minute', 'Minuten')}`);
+let partsKey = '';
+function drawMonths() {
+  const out = []; let year = null, grid;
+  for (const m of plan.months) {
+    if (m.year !== year || !grid) { year = m.year; out.push(el('h2', { className: 'year', textContent: m.year || 'Ohne Datum' }), grid = el('div', { className: 'months' })); }
+    grid.append(el('section', { className: 'month' }, el('div', { className: 'pics' }, m.pics.slice(0, 3).map(i => photo(i, m.pics))), el('h3', {}, m.year ? monthName(m) : 'Unbekannt', el('span', { textContent: nf(m.pics.length) })), m.year ? null : el('p', { textContent: 'In diesen Fotos ist kein Datum gespeichert, und im Dateinamen steht keins.' }), m.folders.map(folderRow)));
   }
-  $('count').textContent = parts.join(', ');
-};
-
-window._onDone = async result => {
-  if (result.fatal || (result.kind === 'scan' && !result.total)) {
-    const box = running === 'scan' ? 'startProblem' : 'copyProblem';
-    problem(box, result.fatal ? `Abgebrochen: ${result.fatal}` : 'In diesem Ordner gibt es keine unterstützten Fotos.');
-    show(running === 'scan' ? 'start' : 'copy');
-    return;
-  }
-  if (result.kind === 'scan') {
-    images.clear();
-    skipped.clear();
-    view = 'open';
-    current = null;
-    backToOpen = false;
-    state = await api().get_state();
-    show('people');
-    target = '';
-    update(state, result.recognized ? `${count(result.recognized, 'gemerkte Person', 'gemerkte Personen')} wiedererkannt.`
-      : result.cancelled ? 'Angehalten. Du siehst nur den gelesenen Teil.'
-      : state.unreadable.length ? `${photos(state.unreadable.length)} nicht lesbar.` : '');
-    return;
-  }
-  renderDone(result);
-  show('done');
-};
-
-const ICONS = {
-  'Mehrere Personen': 'M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11zM3 19c0-3.2 2.6-5 6-5s6 1.8 6 5zM15.5 10.6a2.8 2.8 0 1 0-.6-5.4M17 14.2c2.5.4 4 2 4 4.8h-3',
-  '': 'M3 6.5h6l2 2.2h10v10.8H3z',
-};
-function folderRow(folder) {
-  let cover;
-  if (folder.cover === undefined || folder.cover === null) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    path.setAttribute('d', ICONS[folder.name] || ICONS['']);
-    svg.append(path);
-    cover = el('div', { className: 'avatar icon' }, svg);
-  } else cover = face(folder.cover, 'avatar');
-  return el('li', {}, cover, el('b', { textContent: folder.name }), el('span', { textContent: photos(folder.photos) }));
+  return out;
 }
+const folderRow = f => el('div', { className: 'row' }, f.cover != null ? face(f.cover) : svg(BLUE), el('b', { textContent: f.name, title: f.name }), el('span', { className: 'dim', textContent: f.photos.toLocaleString('de-DE') }));
+function drawParts() {
+  const key = JSON.stringify([tab, plan, S.duplicates, S.several, S.rest, shared, rest, mode, !!named().length, S.unreadable.length]); if (key === partsKey && $('parts').childNodes.length) return; partsKey = key;
+  if (mode === 'done' || tab === 'months') { $('parts').replaceChildren(...drawMonths()); $('parts').style.marginTop = mode === 'done' ? '56px' : ''; return; } $('parts').style.marginTop = '';
+  const out = [], strip = ids => el('div', { className: 'strip' }, ids.slice(0, 24).map(i => { const b = photo(i, ids); b.style.aspectRatio = P[i][1] / P[i][2]; return b; }));
+  const share = v => () => { shared = v; reset(); }, many = S.several.length > 1;
+  if (S.several.length) out.push(el('section', { className: 'part' }, el('header', {}, el('div', {}, el('h2', { textContent: `${n(S.several.length, 'Foto zeigt', 'Fotos zeigen')} mehrere Personen` }), el('p', { className: 'dim', textContent: shared ? `${many ? 'Kommen' : 'Kommt'} einmal in „${SHARED}“ im jeweiligen Monat. So ist im Fotobuch nichts doppelt.` : 'Jede Person bekommt eine eigene Kopie. Im Monat liegt das Foto dann mehrfach.' })), seg(['In jeden Ordner', !shared, share(false)], ['Nur einmal', shared, share(true)])), strip(S.several)));
+  if (S.rest.length && named().length) {
+    const none = S.noFace, un = S.rest.length - none, sw = el('input', { type: 'checkbox', checked: rest, onchange: e => { rest = e.target.checked; reset(); } });
+    out.push(el('section', { className: 'part' }, el('header', {}, el('div', {}, el('h2', { textContent: rest ? `${nf(S.rest.length)} ohne Person` : `${n(S.rest.length, 'Foto bleibt', 'Fotos bleiben')} zurück` }), el('p', { className: 'dim', textContent: [un ? `${un} ohne benannte Person` : '', none ? `${none} ohne erkanntes Gesicht` : ''].filter(Boolean).join(', ') + (rest ? `. ${S.rest.length > 1 ? 'Kommen' : 'Kommt'} in „${REST}“ im jeweiligen Monat.` : '.') })), el('label', { className: 'sw' }, el('span', { textContent: 'Mitkopieren' }), sw)), strip(S.rest)));
+  }
+  if (S.duplicates.length) out.push(el('section', { className: 'part' }, el('header', {}, el('div', {}, el('h2', { textContent: `${n(S.duplicates.length, 'doppelte Datei', 'doppelte Dateien')} ${S.duplicates.length > 1 ? 'werden' : 'wird'} nicht kopiert` }), el('p', { className: 'dim', textContent: `Exakt gleiches Foto, nur einmal nötig: ${S.duplicates.slice(0, 5).map(i => base(P[i][0])).join(', ')}${S.duplicates.length > 5 ? ' und weitere' : ''}` })))));
+  if (S.unreadable.length) out.push(el('section', { className: 'part' }, el('header', {}, el('div', {}, el('h2', { textContent: `${n(S.unreadable.length, 'Datei ließ', 'Dateien ließen')} sich nicht lesen` }), el('p', { className: 'dim', textContent: S.unreadable.slice(0, 5).map(base).join(', ') + (S.unreadable.length > 5 ? ' und weitere' : '') })))));
+  $('parts').replaceChildren(...out);
+}
+function reset() { if (mode === 'done') { mode = ''; copied = {}; } refresh(); }
 
-let covers = {};
-let copyCount = 0;
-function renderDone(result) {
-  target = result.target;
-  copied = !result.cancelled && !result.errorCount;
-  $('doneRemember').replaceChildren(rememberBox());
-  const extra = result.copies - result.photos;
-  $('doneTitle').textContent = result.photos ? `${photos(result.photos)} kopiert` : 'Nichts Neues kopiert';
-  $('doneText').textContent = [
-    result.cancelled ? 'Angehalten, der Rest wurde nicht kopiert.' : '',
-    extra ? `Fotos mit mehreren Personen liegen in jedem ihrer Ordner, deshalb sind es ${num(result.copies)} Kopien.` : '',
-    result.present ? `${count(result.present, 'Kopie lag', 'Kopien lagen')} schon im Zielordner.` : '',
-    'Die Originale sind unverändert.',
-  ].filter(Boolean).join(' ');
-  $('doneFolders').replaceChildren(...result.folders.map(f => folderRow({ ...f, cover: covers[f.name] })));
-  $('doneProblems').replaceChildren();
-  if (result.errorCount) {
-    $('doneProblems').append(el('div', { className: 'problem' },
-      el('b', { textContent: `${count(result.errorCount, 'Kopie', 'Kopien')} fehlgeschlagen` }),
-      ...result.errors.map(e => el('div', { textContent: `${e.path}: ${e.reason}` }))));
+let personKey = '';
+function drawPerson() {
+  const g = group(person), key = JSON.stringify([g.id, g.name, g.pics, mode, S.canUndo, plan.months.length]); if (key === personKey && $('wall')) return; personKey = key;
+  const field = nameField(() => group(person)?.name || '', async v => { const now = await setName(group(person), v); if (now && now.id !== person) { person = now.id; render(); } }); field.className = 'who'; field.placeholder = 'Wer ist das?'; field.value = g.name; field.disabled = mode === 'copy';
+  const ring = el('span', { className: 'ring' }, face(g.faces[0])); ring.style.viewTransitionName = 'hero';
+  const top = $('wall') && $('page').dataset.g == g.id ? $('page').scrollTop : 0; $('page').dataset.g = g.id;
+  $('page').className = '';
+  $('page').replaceChildren(el('div', { className: 'hero' + (g.name ? ' named' : '') }, ring, el('div', { className: 't' }, field, el('p', { textContent: [nf(g.pics.length), n(plan.months.filter(m => m.year && m.pics.some(i => g.pics.includes(i))).length, 'Monat', 'Monate')].filter(x => !x.startsWith('0 ')).join(' aus ') })), el('nav', {}, mode === 'copy' ? null : g.name ? btn('Kein Ordner', () => update(api().unname(g.id), 'Name entfernt')) : btn('Ausblenden', () => { closePerson(); update(api().ignore([g.id], true), 'Person ausgeblendet'); }), btn('Alle Personen', closePerson))),
+    el('div', { className: 'wall', id: 'wall' }, g.pics.map(i => { const c = el('div', { className: 'cell' }, photo(i, g.pics), g.pics.length > 1 && mode !== 'copy' ? btn(g.name ? `Nicht ${g.name}` : 'Andere Person', () => away(g, i), 'btn no') : null); c.style.setProperty('--r', (P[i][1] / P[i][2]).toFixed(4)); return c; })));
+  $('page').scrollTop = top;
+}
+async function away(g, i) { const p = await api().get_photo(i), ids = p.faces.map(f => f.face).filter(f => g.faces.includes(f)); await update(api().move_faces(g.id, ids), 'Foto herausgenommen'); }
+const morph = fn => document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches ? document.startViewTransition(fn) : fn();
+let homeTop = 0;
+function openPerson(id) { homeTop = $('page').scrollTop; const r = tiles.get(id)?.ring; if (r) r.style.viewTransitionName = 'hero'; morph(() => { if (r) r.style.viewTransitionName = ''; person = id; view = 'person'; render(); $('page').scrollTop = 0; }); }
+function closePerson() { const id = person; let r; const m = morph(() => { person = null; view = 'people'; partsKey = ''; render(); $('page').scrollTop = homeTop; r = tiles.get(id)?.ring; if (r) r.style.viewTransitionName = 'hero'; }); if (r && !m) r.style.viewTransitionName = ''; m?.finished.finally(() => { if (r) r.style.viewTransitionName = ''; }); }
+
+// ── Von und Nach ──
+function drawFrom() {
+  const one = S.dirs.length < 2;
+  $('fromBox').replaceChildren(el('p', { className: 'path', textContent: source }), ...S.dirs.map(d => el('label', { className: 'row' }, one ? svg(YELLOW) : el('input', { type: 'checkbox', checked: d.on, onchange: e => update(api().set_dir(d.name, e.target.checked)) }), el('b', { textContent: d.name || 'Direkt im Ordner' }), el('span', { className: 'dim', textContent: nf(d.photos) }))), btn('Anderen Ordner wählen', choose));
+}
+function drawTo() {
+  const M = plan?.months || [], tree = []; let year = null;
+  for (const m of M) { if (m.year && m.year !== year) tree.push(el('div', { className: 'y', textContent: year = m.year })); tree.push(el('div', { className: m.year ? 'm' : 'y', textContent: m.month }), el('div', { className: 'sub' }, m.folders.length ? m.folders.map(folderRow) : el('div', { className: 'dim', textContent: nf(m.pics.length) }))); }
+  $('toBox').replaceChildren(el('p', { className: 'path', textContent: target || 'Noch kein Ziel gewählt' }), btn('Anderes Ziel wählen', chooseTarget), el('hr'),
+    el('label', { className: 'sw' }, el('span', {}, 'Personen wiedererkennen', el('small', { textContent: remember.on ? 'Ausschalten löscht die gemerkten Gesichter.' : 'Merkt sich die Gesichter für nächstes Mal, nur auf diesem Rechner.' })), el('input', { type: 'checkbox', checked: remember.on, onchange: async e => { remember = await api().set_remember(e.target.checked); drawTo(); } })), ...(tree.length ? [el('hr'), ...tree] : []));
+}
+for (const [b, box, draw] of [['from', 'fromBox', drawFrom], ['to', 'toBox', drawTo]]) $(box).addEventListener('beforetoggle', e => { if (e.newState !== 'open') return; draw(); const r = $(b).getBoundingClientRect(); $(box).style.top = r.bottom + 8 + 'px'; $(box).style.left = Math.max(16, Math.min(r.left, innerWidth - Math.min(420, innerWidth - 32) - 16)) + 'px'; });
+addEventListener('resize', () => { for (const x of ['fromBox', 'toBox']) if ($(x).matches(':popover-open')) $(x).hidePopover(); });
+
+function dialog(title, text, options) {
+  return new Promise(done => { $('askTitle').textContent = title; $('askText').textContent = text; $('askText').style.whiteSpace = 'pre-line'; $('askNav').replaceChildren(...options.map(([t, v, go]) => btn(t, () => { $('ask').close(); done(v); }, go ? 'btn go' : 'btn'))); $('ask').oncancel = () => done(null); if (!$('ask').open) $('ask').showModal(); });
+}
+async function choose() {
+  if ($('fromBox').matches(':popover-open')) $('fromBox').hidePopover();
+  if (S && named().length && mode !== 'done' && !remember.on && !await dialog('Anderen Ordner öffnen?', 'Die Namen, die du hier vergeben hast, gehen dabei verloren.', [['Abbrechen', false], ['Ordner öffnen', true, true]])) return;
+  const f = await api().select_folder(); if (!f) return;
+  const old = source; source = f; if (!await api().start_scan(f)) { source = old; return; }
+  S = plan = person = result = null; P = []; mode = ''; target = ''; rest = true; shared = false; allOnce = false; tab = 'people'; copied = {}; scanAt = [0, 0, 0]; partsKey = personKey = '';
+  for (const c of [faces, thumbs]) for (const k in c) delete c[k]; tiles.clear(); $('toast').hidden = true; $('page').replaceChildren(); $('page').className = ''; view = 'scan'; render();
+}
+const seg = (...items) => el('div', { className: 'seg' }, items.map(([text, on, fn]) => { const b = btn(text, fn, ''); b.setAttribute('aria-pressed', on); return b; }));
+async function chooseTarget() { const f = await api().select_folder(); if (!f) return false; target = f; if (mode === 'done') mode = ''; render(); return true; }
+async function copy() {
+  document.activeElement?.blur(); await new Promise(r => setTimeout(r, 60));
+  if (!target && !await chooseTarget()) return;
+  const why = await api().start_copy(target, allRest(), shared);
+  if (why) {
+    const text = { inside: ['Das Ziel liegt im Quellordner', 'Die Kopien würden sich mit den Originalen mischen. Wähle einen Ordner außerhalb.'], space: ['Zu wenig Speicherplatz', 'Auf dem Ziellaufwerk ist nicht genug frei.'], missing: ['Ziel nicht gefunden', `${target} ist nicht erreichbar.`] }[why];
+    if (text && await dialog(...text, [['Abbrechen', false], ['Anderes Ziel wählen', true, true]])) chooseTarget(); return;
+  }
+  if (view === 'person') { view = 'people'; person = null; }
+  mode = 'copy'; copied = {}; for (const f of leaves()) (copied[f.name] ??= [0, 0])[1] += f.photos; copyAt = [0, plan.copies]; $('toast').hidden = true; render(); $('page').scrollTo({ top: 0, behavior: 'smooth' });
+}
+let lastFly = 0;
+function fly(name) {
+  const now = performance.now(), f = leaves().find(x => x.name === name && x.cover != null); if (now - lastFly < 160 || f?.cover == null || !faces[f.cover]) return; lastFly = now;
+  const img = el('img', { src: faces[f.cover], alt: '' }); img.style.setProperty('--w', $('line').clientWidth + 'px'); img.onanimationend = () => img.remove(); $('line').append(img);
+}
+let shownFaces = 0, frame = 0;
+window._onProgress = (k, all, x) => {
+  if (view === 'scan') {
+    if (!k) shownFaces = 0; scanAt = [k, all, x || 0]; cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (view !== 'scan') return; drawScan(); const box = $('found'); for (; shownFaces < Math.min(scanAt[2], 60); shownFaces++) box.append(face(shownFaces)); });
+  } else if (mode === 'copy') {
+    copyAt = [k, all]; if (copied[x]) copied[x][0]++; fly(x); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (mode === 'copy') render(); });
+  }
+};
+// Ohne Rueckgabe: Python soll nicht auf Dialoge warten.
+window._onDone = r => { finished(r); };
+window._onClosing = () => { closing(); };
+const finished = async r => {
+  if (r.fatal) { const was = view; if (was === 'scan') { view = 'start'; S = null; start(); } mode = ''; render(); return dialog('Das hat nicht geklappt', r.fatal, [['Schließen', null]]); }
+  if (r.kind === 'scan') {
+    [S, P, target, remember] = await Promise.all([api().get_state(), api().get_photos(), api().default_target(), api().get_remember()]);
+    $('from').style.background = '';
+    if (!r.total) { view = 'start'; S = null; start(); return dialog('Keine Fotos gefunden', `In ${source} liegen keine Fotos.`, [['Schließen', null], ['Anderen Ordner wählen', 1, true]]).then(v => v && choose()); }
+    plan = await api().preview_copy(allRest(), shared); $('page').replaceChildren(); view = 'people'; render(); [...$('grid').children].slice(0, 40).forEach((t, i) => { t.style.animationDelay = i * 25 + 'ms'; });
+    if (r.cancelled) toast(`Abgebrochen nach ${nf(P.length)}`, false); else if (r.recognized) toast(`${n(r.recognized, 'Person', 'Personen')} wiedererkannt`, false);
+  } else { result = r; mode = 'done'; S = await api().get_state(); render(); }
+};
+const closing = async () => { if ($('ask').open) return; const busy = mode === 'copy'; if (await dialog(busy ? 'Kopieren abbrechen und schließen?' : 'Ohne Kopieren schließen?', busy ? 'Fotos, die schon kopiert sind, bleiben im Zielordner.' : 'Die vergebenen Namen gehen verloren.', [['Weitermachen', false, true], ['Schließen', true]])) api().quit(); };
+
+// ── Foto gross ──
+async function openPhoto(all, i) { list = all; at = i; $('view').hidden = false; $('toast').hidden = true; await showPhoto(); }
+async function showPhoto() {
+  const i = list[at], f = $('frame'); $('vpath').textContent = source + (source.includes('\\') ? '\\' : '/') + P[i][0]; $('vpos').textContent = `${at + 1} von ${list.length}`; $('vprev').disabled = $('vnext').disabled = list.length < 2;
+  f.style.setProperty('--r', P[i][1] / P[i][2]); f.style.backgroundImage = thumbs[i] ? `url(${thumbs[i]})` : ''; f.replaceChildren(); big = null;
+  const p = await api().get_photo(i); if (list[at] !== i || $('view').hidden) return; big = p; if (p.image) f.append(el('img', { src: p.image, alt: P[i][0] })); marks();
+}
+function marks() {
+  if (!big) return; const f = $('frame'); f.querySelectorAll('.mark').forEach(m => m.remove());
+  for (const { face: id, box: [x, y, w, h] } of big.faces) {
+    const g = groupOf(id); if (!g) continue;
+    const field = nameField(() => groupOf(id)?.name || '', v => nameFace(id, v)); field.value = g.name; field.disabled = mode === 'copy';
+    const m = el('div', { className: 'mark' + (y + h > .88 ? ' low' : '') }, field); m.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`; f.append(m);
   }
 }
+// Unbenannte Gruppe: Name fuer alle ihre Fotos. Schon benannt: nur dieses Gesicht wechselt.
+function nameFace(id, v) { const g = groupOf(id); v = v.trim(); if (!g.name) return setName(g, v); return update(api().move_faces(g.id, [id], v), `Dieses Gesicht gehört jetzt zu ${v}`); }
+const step = d => { at = (at + d + list.length) % list.length; showPhoto(); };
+$('vclose').onclick = () => { $('view').hidden = true; }; $('vprev').onclick = () => step(-1); $('vnext').onclick = () => step(1);
+$('stage').onclick = e => { if (e.target === $('stage')) $('view').hidden = true; };
+addEventListener('keydown', e => {
+  if ($('ask').open) return;
+  if (!$('view').hidden) { if (e.key === 'Escape') $('view').hidden = true; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); return; }
+  if (e.key === 'Escape' && view === 'person' && !document.querySelector(':popover-open')) closePerson();
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && S?.canUndo && mode !== 'copy') { e.preventDefault(); back(); }
+});
 
-function problem(id, text) {
-  $(id).hidden = !text;
-  $(id).textContent = text;
+// ── Start ──
+function start() {
+  const who = [['#ffd9a8', '#7a3e12', '#e2574c'], ['#bfe3d0', '#23303d', '#1f7a5a'], ['#cfdcff', '#d9a441', '#0a5cff'], ['#ffd0d6', '#3a1f1a', '#8a2846'], ['#e9e4d4', '#9aa0a8', '#30343b']], skin = ['#f0b78d', '#8d5a3b', '#f6cfae', '#c98a5e', '#f3c6a5'];
+  $('page').replaceChildren(el('div', { id: 'start' }, el('div', { className: 'crowd' }, who.map(([b, hair, shirt], i) => { const s = svg(`<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="${b}"/><path fill="${hair}" d="${['M29 48q-3-28 21-28t21 28l-3 14H32z', 'M30 40q0-20 20-20t20 20v6H30z', 'M27 72q-4-52 23-52t23 52z', 'M26 44q-4-26 24-27 28 1 24 27-1 12-7 14H33q-6-2-7-14z', 'M31 42q1-20 19-20t19 20v4H31z'][i]}"/><path fill="${shirt}" d="M14 104q2-32 36-32t36 32z"/><path fill="${skin[i]}" d="M43 60h14v14q-7 7-14 0z"/><ellipse cx="50" cy="48" rx="16.5" ry="20" fill="${skin[i]}"/><path fill="${hair}" d="${['M33 44q4-15 20-16 13 2 14 14-14 0-19-8-5 8-15 10z', 'M33 42q3-14 17-14t17 14q-17-6-34 0z', 'M33 46q2-18 17-18t17 18q-9-3-14-12-6 10-20 12z', 'M33 42q6-13 17-13t17 13q-8-5-17-5t-17 5z', 'M33 40q8-10 17-10t17 10q-4-14-17-14t-17 14z'][i]}"/></svg>`); s.style.animationDelay = i * 70 + 'ms'; return s; })),
+    el('h1', { textContent: 'Sortiert nach Jahr, Monat und Person' }), el('p', { textContent: 'Wähle deinen Fotoordner und gib den Gesichtern Namen, fertig. Alles bleibt auf diesem Rechner, und deine Originale werden nicht angefasst.' }), btn('Fotoordner wählen', choose, 'btn go')));
 }
-
-async function chooseSource() {
-  if (screen !== 'start' && persons().length && !copied && !remember.on
-    && !await confirm('Anderen Ordner wählen?', 'Die Namen, die du vergeben hast, gehen dabei verloren.', 'Verwerfen', 'Zurück')) return;
-  const folder = await api().select_folder();
-  if (!folder) return;
-  problem('startProblem', '');
-  startRun('scan', 'Gesichter werden gesucht');
-  if (!await api().start_scan(folder)) show(state ? 'people' : 'start');
+start();
 }
-
-async function renderCopy() {
-  const plan = await api().preview_copy($('rest').checked, $('together').checked);
-  copyCount = plan.photos;
-  covers = Object.fromEntries(plan.folders.map(f => [f.name, f.cover]));
-  $('copyTitle').textContent = `${photos(plan.photos)} in ${count(plan.folders.length, 'Ordner', 'Ordner')} kopieren`;
-  $('shared').hidden = !plan.several;
-  $('sharedTitle').textContent = plan.several === 1 ? 'Auf einem Foto sind mehrere benannte Personen' : `Auf ${num(plan.several)} Fotos sind mehrere benannte Personen`;
-  $('plan').replaceChildren(...plan.folders.map(folderRow));
-  $('restRow').hidden = !plan.rest;
-  $('restText').textContent = `Auch ${photos(plan.rest)} ohne benannte Person kopieren, in den Ordner „Nicht zugeordnet“`;
-  problem('copyProblem', '');
-  renderFooter();
-  const key = plan.examples.map(e => e.face).join();
-  if ($('shots').dataset.key === key) return;
-  $('shots').dataset.key = key;
-  const nodes = plan.examples.map(e => el('div', { className: 'shot' }));
-  $('shots').replaceChildren(...plan.examples.map((e, i) =>
-    el('figure', { title: e.names.join(', ') }, nodes[i], el('figcaption', { textContent: e.names.join(', ') }))));
-  const small = await api().get_small_photos(plan.examples.map(e => e.face));
-  plan.examples.forEach((e, i) => { if (small[e.face]) nodes[i].replaceChildren(el('img', { src: small[e.face], alt: '' })); });
-}
-
-const REASONS = {
-  inside: 'Der Zielordner liegt im gelesenen Fotoordner. Wähle einen Ordner außerhalb, sonst würden die Kopien beim nächsten Mal mitgelesen.',
-  space: 'Auf dem Ziellaufwerk ist nicht genug Platz.',
-  missing: 'Der Zielordner wurde nicht gefunden.',
-};
-
-async function chooseTarget() {
-  const folder = await api().select_folder();
-  if (!folder) return;
-  const reason = await api().check_target(folder);
-  target = reason ? '' : folder;
-  await renderCopy();
-  problem('copyProblem', REASONS[reason] || '');
-}
-
-async function startCopy() {
-  if (!target) { chooseTarget(); return; }
-  startRun('copy', 'Fotos werden kopiert');
-  const reason = await api().start_copy(target, $('rest').checked, $('together').checked);
-  if (!reason) return;
-  show('copy');
-  problem('copyProblem', REASONS[reason] || 'Das Kopieren konnte nicht starten.');
-}
-
-$('choose').onclick = $('restart').onclick = chooseSource;
-$('stop').onclick = () => { stopping = true; renderFooter(); api().cancel(); };
-$('undo').onclick = async () => { backToOpen = false; update(await api().undo(), 'Letzte Änderung zurückgenommen.'); };
-$('back').onclick = () => { show('people'); render(); };
-$('toCopy').onclick = async () => { await renderCopy(); show('copy'); };
-$('rest').onchange = $('each').onchange = $('together').onchange = renderCopy;
-$('change').onclick = chooseTarget;
-$('photoPrev').onclick = () => lookAt(shown[shownAt - 1], shown);
-$('photoNext').onclick = () => lookAt(shown[shownAt + 1], shown);
-$('go').onclick = startCopy;
-$('openTarget').onclick = () => api().open_folder(target);
-$('photoClose').onclick = () => $('photo').close();
-$('photo').onkeydown = e => {
-  if (e.key === 'ArrowLeft' && !$('photoPrev').disabled) $('photoPrev').click();
-  if (e.key === 'ArrowRight' && !$('photoNext').disabled) $('photoNext').click();
-};
-show('start');
-
-async function loadRemember() {
-  remember = await api().get_remember();
-  if (screen === 'start') renderStart();
-}
-if (window.pywebview && window.pywebview.api && window.pywebview.api.get_remember) loadRemember();
-else window.addEventListener('pywebviewready', loadRemember);
 </script>
 </body>
 </html>
